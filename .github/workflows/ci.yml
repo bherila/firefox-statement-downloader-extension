@@ -14,15 +14,15 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           run_install: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -46,7 +46,7 @@ jobs:
         run: unzip -t dist/firefox-statement-downloader-extension.zip
 
       - name: Upload extension archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firefox-statement-downloader-extension
           path: dist/firefox-statement-downloader-extension.zip
