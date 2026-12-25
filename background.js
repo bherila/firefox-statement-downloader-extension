@@ -150,54 +150,59 @@ function finishDownloadWatch(watchId, timeoutMs) {
   });
 }
 
-// Object URLs must stay alive until the download has actually read them, but
-// leaking them would pin whole documents in memory for the life of the session.
-function revokeWhenSettled(downloadId, objectUrl) {
-  let timeoutId = null;
-  const done = (delta) => {
-    if (delta.id !== downloadId) return;
-    const finished = delta.state
-      && (delta.state.current === 'complete' || delta.state.current === 'interrupted');
-    if (!finished) return;
-    browser.downloads.onChanged.removeListener(done);
-    if (timeoutId !== null) clearTimeout(timeoutId);
-    URL.revokeObjectURL(objectUrl);
-  };
-  browser.downloads.onChanged.addListener(done);
-  // Backstop: a download that never reports a terminal state would otherwise
-  // hold the blob forever.
-  timeoutId = setTimeout(() => {
-    browser.downloads.onChanged.removeListener(done);
-    URL.revokeObjectURL(objectUrl);
-  }, 120000);
+// Attach first, then reconcile with Firefox. A small download may already
+// have ended by the time downloads.download resolves with its id.
+function waitForDownload(id) {
+  return new Promise((resolve, reject) => {
+    function finish(error, item = null) {
+      clearTimeout(timer);
+      browser.downloads.onChanged.removeListener(changed);
+      browser.downloads.onErased.removeListener(erased);
+      if (error) reject(error);
+      else resolve(item);
+    }
+    async function inspect() {
+      try {
+        const [item] = await browser.downloads.search({ id });
+        if (!item || item.exists === false && item.state === 'complete') finish(new Error('download missing'));
+        else if (item.state === 'interrupted') finish(new Error('download interrupted'));
+        else if (item.state === 'complete') finish(null, item);
+      } catch (error) {
+        finish(error);
+      }
+    }
+    function changed(delta) {
+      if (delta.id !== id) return;
+      if (delta.state?.current === 'interrupted') finish(new Error('download interrupted'));
+      else if (delta.state?.current === 'complete') void inspect();
+    }
+    function erased(removed) {
+      if (removed === id) finish(new Error('download erased'));
+    }
+    const timer = setTimeout(() => finish(new Error('download timed out')), 120000);
+    browser.downloads.onChanged.addListener(changed);
+    browser.downloads.onErased.addListener(erased);
+    void inspect();
+  });
 }
 
-async function downloadBytes(message) {
-  const { data, filename } = message;
-  if (!filename) {
-    throw new Error('downloadData requires a filename');
+async function saveDownload(message) {
+  const { filename } = message;
+  if (!filename) throw new Error('download requires a filename');
+  let objectUrl;
+  if (message.action === 'downloadData') {
+    const bytes = new Uint8Array(message.data || []);
+    if (!bytes.length) throw new Error('downloadData received no bytes');
+    objectUrl = URL.createObjectURL(new Blob([bytes], { type: message.contentType || 'application/octet-stream' }));
   }
-  // Messaging may deliver the payload as a Uint8Array or as a plain array,
-  // depending on how the sender serialized it.
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data || []);
-  if (bytes.length === 0) {
-    throw new Error('downloadData received no bytes');
-  }
-
-  const blob = new Blob([bytes], { type: message.contentType || 'application/octet-stream' });
-  const objectUrl = URL.createObjectURL(blob);
   try {
     const downloadId = await browser.downloads.download({
-      url: objectUrl,
-      filename,
-      conflictAction: message.conflictAction || 'uniquify',
-      saveAs: false,
+      url: objectUrl || message.url, filename, conflictAction: 'uniquify', saveAs: false,
     });
-    revokeWhenSettled(downloadId, objectUrl);
-    return downloadId;
-  } catch (error) {
-    URL.revokeObjectURL(objectUrl);
-    throw error;
+    await waitForDownload(downloadId);
+    return { ok: true, downloadId };
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -206,23 +211,8 @@ browser.runtime.onMessage.addListener((message, sender = {}) => {
     return undefined;
   }
 
-  if (message.action === 'download') {
-    return browser.downloads.download({
-      url: message.url,
-      filename: message.filename,
-      conflictAction: message.conflictAction || 'uniquify',
-      saveAs: false,
-    }).then((downloadId) => ({ ok: true, downloadId }))
-      .catch((error) => ({ ok: false, error: String(error) }));
-  }
-
-  // Some providers return document bytes in the API response rather than a
-  // fetchable URL, so the blob has to be created here where it can outlive the
-  // content script that produced it.
-  if (message.action === 'downloadData') {
-    return downloadBytes(message)
-      .then((downloadId) => ({ ok: true, downloadId }))
-      .catch((error) => ({ ok: false, error: String(error) }));
+  if (message.action === 'download' || message.action === 'downloadData') {
+    return saveDownload(message).catch((error) => ({ ok: false, error: String(error) }));
   }
 
   if (message.action === 'checkDownloaded') {

@@ -233,3 +233,61 @@ test('reports an interrupted claimed download as a failure', async () => {
     downloadId: 53,
   });
 });
+
+function downloadHarness(t) {
+  const captured = loadBackground();
+  const changes = new Set();
+  const erasures = new Set();
+  const events = (listeners) => ({
+    addListener: (fn) => listeners.add(fn),
+    removeListener: (fn) => listeners.delete(fn),
+  });
+  const downloads = global.browser.downloads;
+  downloads.onChanged = events(changes);
+  downloads.onErased = events(erasures);
+  let state = 'in_progress';
+  let filename = '/Downloads/sample.pdf';
+  downloads.search = async (query) => query.id === 1 && state
+    ? [{ id: 1, state, filename, exists: true, fileSize: 5 }] : [];
+  const revoke = t.mock.method(URL, 'revokeObjectURL');
+  return {
+    start: () => captured.messages({ action: 'downloadData', data: [37, 80, 68, 70, 45], filename: 'sample.pdf' }),
+    async change(next, path = filename) {
+      state = next;
+      filename = path;
+      for (const fn of changes) fn({ id: 1, state: { current: state } });
+    },
+    erase() { for (const fn of erasures) fn(1); },
+    clean() {
+      assert.equal(revoke.mock.callCount(), 1);
+      assert.equal(changes.size + erasures.size, 0);
+    },
+  };
+}
+
+for (const terminal of ['complete', 'interrupted', 'erased', 'missing', 'timeout']) {
+  test('byte download waits for Firefox and cleans up on ' + terminal, async (t) => {
+    const harness = downloadHarness(t);
+    if (terminal === 'timeout') t.mock.timers.enable({ apis: ['setTimeout'] });
+    if (terminal === 'missing') await harness.change(null);
+    let settled = false;
+    const pending = harness.start().then((result) => { settled = true; return result; });
+    await new Promise(setImmediate);
+    if (terminal !== 'missing') assert.equal(settled, false);
+    if (terminal === 'erased') harness.erase();
+    else if (terminal === 'timeout') t.mock.timers.tick(120000);
+    else await harness.change(terminal);
+    assert.equal((await pending).ok, terminal === 'complete');
+    harness.clean();
+  });
+}
+
+test('a fast URL download can finish before the id arrives', async () => {
+  const captured = loadBackground();
+  global.browser.downloads.onErased = { addListener() {}, removeListener() {} };
+  global.browser.downloads.onChanged.removeListener = () => {};
+  global.browser.downloads.search = async ({ id }) => id === 1 ? [{ id, state: 'interrupted' }] : [];
+  const result = await captured.messages({ action: 'download', filename: 'sample.pdf', url: 'https://example.test/sample.pdf' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /interrupted/);
+});

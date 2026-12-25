@@ -219,7 +219,7 @@
           contentType: outcome.contentType,
           filename: outcome.filename || document.filename,
         });
-        if (!dataResult || dataResult.ok === false) {
+        if (!dataResult || dataResult.ok !== true) {
           throw new Error(dataResult && dataResult.error ? dataResult.error : 'background download failed');
         }
         return dataResult;
@@ -234,7 +234,7 @@
         url,
         filename: (outcome && outcome.filename) || document.filename,
       });
-      if (!result || result.ok === false) {
+      if (!result || result.ok !== true) {
         throw new Error(result && result.error ? result.error : 'background download failed');
       }
       return result;
@@ -248,7 +248,9 @@
         }
         try {
           const outcome = await provider.downloadDocument(document, notify, stopController);
-          return { result: await finishDownload(document, outcome) };
+          // Once handed to Firefox the outcome may be uncertain (timeout,
+          // lost reply). Retrying here can create another copy on disk.
+          return { payload: outcome };
         } catch (error) {
           lastError = error;
           if (isStopped(stopController) || (error && error.stopped)) {
@@ -311,6 +313,7 @@
           summary.stopped = true;
           break;
         }
+        await finishDownload(document, outcome.payload);
         await storage.markDone(document);
         summary.downloaded += 1;
         notify({

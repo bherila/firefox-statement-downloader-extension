@@ -402,3 +402,25 @@ test('routes byte payloads to the background download handler', async () => {
   assert.equal(sent.contentType, 'application/pdf');
   assert.equal(sent.filename, 'a.pdf');
 });
+
+test('an interruption after acceptance never marks done or retries the download', async () => {
+  const fake = createBrowser();
+  const FSD = loadCore(fake);
+  let saves = 0;
+  fake.api.runtime.sendMessage = async ({ action }) => {
+    if (action === 'checkDownloaded') return { exists: false };
+    saves += 1;
+    return { ok: false, error: 'download interrupted' };
+  };
+  const summary = await FSD.runBatch({
+    provider: {
+      id: 'fidelity',
+      discoverDocuments: async () => [doc('retry-later')],
+      downloadDocument: async () => ({ data: [1] }),
+    },
+    options: { retryDelayMs: 0 },
+  });
+  assert.equal(await FSD.createProviderStorage('fidelity').isDone('retry-later'), false);
+  assert.equal(summary.failed, 1);
+  assert.equal(saves, 1);
+});
