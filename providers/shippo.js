@@ -29,8 +29,9 @@
     await pace(controller);
     const answer = await root.browser.runtime.sendMessage({ action: 'shippoGet', path });
     if (!answer?.ok) {
-      throw Object.assign(new Error(answer?.error || 'The extension background is unavailable.'),
-        { status: answer?.status, sessionExpired: answer?.status === 401, blocked: answer?.status === 403 || answer?.status === 429 });
+      const part = path.includes('/items') ? 'items' : path.includes('/adjustments') ? 'adjustments' : path.includes('/?') ? 'list' : 'details';
+      throw Object.assign(new Error(`Invoice ${part}: ${answer?.error || 'The extension background is unavailable.'}`),
+        { status: answer?.status, sessionExpired: answer?.status === 401, blocked: answer?.status === 400 || answer?.status === 403 || answer?.status === 429 });
     }
     return answer.body;
   }
@@ -113,8 +114,9 @@
   async function fetchReceipt(invoice, controller) {
     const path = `/v1/invoices/${invoice.object_id}`;
     const detail = await get(path, controller);
-    const lines = await getAll((page) => `${path}/items?page=${page}&results=200`, controller);
-    const adjustments = await getAll((page) => `${path}/adjustments?page=${page}&results=200`, controller);
+    // Follow the billing page's first requests. Adjustments use the service's default page size.
+    const lines = await getAll((page) => `${path}/items?${page === 1 ? '' : `page=${page}&`}results=200`, controller);
+    const adjustments = await getAll((page) => `${path}/adjustments${page === 1 ? '' : `?page=${page}`}`, controller);
     return toReceipt({ ...invoice, ...detail }, lines, adjustments);
   }
 

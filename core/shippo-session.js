@@ -5,7 +5,7 @@
   const API = 'https://service.goshippo.com';
   const APP = 'https://apps.goshippo.com/';
   // The invoice reads the billing page makes, and nothing else.
-  const READS = /^\/v1\/invoices\/(?:\?page=\d{1,4}&results=\d{1,3}|[a-f0-9]{16,64}(?:\/(?:items|adjustments)\?page=\d{1,4}&results=\d{1,3})?)$/;
+  const READS = /^\/v1\/invoices\/(?:\?page=\d{1,4}&results=\d{1,3}|[a-f0-9]{16,64}(?:\/items\?(?:page=\d{1,4}&)?results=200|\/adjustments(?:\?page=\d{1,4})?)?)$/;
 
   /**
    * Shippo's page signs its requests with a token it keeps to itself. The token is
