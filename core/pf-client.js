@@ -197,7 +197,11 @@
     }
 
     async function compare(body) {
-      const result = (await post('/finance/statement-coverage/compare', body))?.result;
+      const answer = await post('/finance/statement-coverage/compare', body).catch((error) => {
+        if (error.status === 404) return null;
+        throw error;
+      });
+      const result = answer?.result;
       if (!Array.isArray(result?.accounts) || !Array.isArray(result?.documents)) throw new Error('pf does not support finding missing statements yet.');
       return result;
     }

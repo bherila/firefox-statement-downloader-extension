@@ -146,3 +146,9 @@ test('an upload goes only to pf, without the access token, and its receipt is ch
   await assert.rejects(elsewhere.client.upload(bytes, 'example.pdf', 'finance_statement'), /unusable/);
   assert.ok(!elsewhere.requests.some((request) => request.method === 'PUT'));
 });
+
+test('a pf without the missing-statements API says so', async () => {
+  const { client } = harness({ respond: (request) => (request.url.endsWith('/compare') ? [404, { message: 'Not Found' }] : null) });
+  await client.connect();
+  await assert.rejects(client.compare({}), /does not support finding missing statements yet/);
+});
