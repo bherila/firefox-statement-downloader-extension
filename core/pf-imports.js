@@ -11,11 +11,13 @@
     { site: 'coinbase', page: /^https:\/\/accounts\.coinbase\.com\/statements\/pro/ },
     { site: 'netbenefits', page: /^https:\/\/workplaceservices\.fidelity\.com\/mybenefits\/savings2\// },
   ];
-  // Both sites change pages without loading a new one, so a sender's address can be an earlier page's.
+  // Some sites change pages without loading a new one, so a sender's address can be an earlier page's.
   const RECEIPT_SITES = [
+    { marketplace: 'gcx.app', page: /^https:\/\/gcx\.app\/my_orders\/?(?:[?#]|$)/ },
     { marketplace: 'doordash.com', page: /^https:\/\/www\.doordash\.com\// },
     { marketplace: 'goshippo.com', page: /^https:\/\/apps\.goshippo\.com\// },
   ];
+  const CASH_SITES = [{ page: /^https:\/\/gcx\.app\/my_raise_cash\/?(?:[?#]|$)/ }];
   const MAX_RECEIPTS = 10;
   const MAX_RECEIPT_BYTES = 512 * 1024;
   const CONFIRMED = ['account_number', 'confirmed_link'];
@@ -180,7 +182,8 @@
   async function importReceipts(client, marketplace, receipts, call = withinLimits) {
     if (!Array.isArray(receipts) || !receipts.length || receipts.length > MAX_RECEIPTS) throw new Error('Send between one and ten receipts.');
     const files = receipts.map((receipt) => {
-      if (receipt?.marketplace !== marketplace || !/^[a-z0-9]{1,64}$/.test(String(receipt.order_id))) throw new Error('A receipt is from another site.');
+      const idPattern = marketplace === 'gcx.app' ? /^[A-Z0-9]{15}$/ : /^[a-z0-9]{1,64}$/;
+      if (receipt?.marketplace !== marketplace || !idPattern.test(String(receipt.order_id))) throw new Error('A receipt is from another site.');
       // The same bytes the browsing queue sends, so pf recognizes a receipt it already has.
       const bytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2));
       if (bytes.length > MAX_RECEIPT_BYTES) throw new Error('A receipt is larger than pf accepts.');
@@ -190,6 +193,14 @@
     for (const ticket of await call(() => client.tickets(files, 'finance_import'))) references.push(await call(() => client.put(ticket)));
     const results = await call(() => client.importReceipts(references));
     return { duplicates: results.filter((result) => result.duplicate === true).length };
+  }
+
+  async function importGcxCash(client, snapshot) {
+    if (snapshot?.schema !== 'gcx.cash.v1' || snapshot.marketplace !== 'gcx.app') throw new Error('Expected a GCX Cash page.');
+    const bytes = new TextEncoder().encode(JSON.stringify(snapshot, null, 2));
+    if (bytes.length > MAX_RECEIPT_BYTES) throw new Error('This balance page is too large.');
+    const reference = await client.upload(bytes, 'gcx-cash.json', 'finance_import');
+    return client.importCashSnapshot(reference);
   }
 
   function start() {
@@ -218,12 +229,14 @@
       const settings = sender?.url === OPTIONS_URL && !sender.tab?.incognito;
       const site = siteOf(sender);
       const marketplace = marketplaceOf(sender);
-      if (!settings && !site && !marketplace) return undefined;
+      const cash = pageOf(sender, CASH_SITES);
+      if (!settings && !site && !marketplace && !cash) return undefined;
       if (message.action === 'pfStatus') return reply(async () => ({ connected: client.connected() }));
       if (message.action === 'pfConnect') return reply(connect);
       if (message.action === 'pfDisconnect' && settings) return reply(async () => { disconnect(); });
-      if (!site && !marketplace) return undefined;
+      if (!site && !marketplace && !cash) return undefined;
       if (message.action === 'pfOpenSettings') return reply(async () => { await browser.runtime.openOptionsPage(); });
+      if (cash) return message.action === 'pfImportGcxCash' ? reply(() => importGcxCash(client, message.snapshot)) : undefined;
       if (marketplace) {
         if (message.action === 'pfCompareReceipts') {
           return reply(async () => ({ orders: await withinLimits(() => client.compareReceipts(marketplace, message.orderIds)) }));
@@ -264,7 +277,7 @@
     });
   }
 
-  FSD.pfImports = { createPfImports, importReceipts, siteOf, marketplaceOf, looksLikePdf };
+  FSD.pfImports = { createPfImports, importReceipts, importGcxCash, siteOf, marketplaceOf, looksLikePdf };
   root.FinancialStatementDownloader = FSD;
   if (root.browser?.runtime) start();
 })(globalThis);

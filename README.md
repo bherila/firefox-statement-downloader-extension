@@ -13,6 +13,7 @@ your existing signed-in session.
 | Wealthfront | Statements, trade confirmations, and tax forms | Supported |
 | E*TRADE | Statements, trade confirmations, tax forms, and correspondence | Needs live verification |
 | DoorDash | Saves each order's receipt when you open it; can also collect every finished order at once | Needs live verification |
+| GCX | Delivered digital gift-card receipts and visible GCX Cash activity | Needs live verification |
 | Shippo | One receipt per paid invoice, with every label on it | Needs live verification |
 | Fidelity NetBenefits | Generated plan statements and transaction history | Untested against a live plan |
 | Meritain Health | Medical and Rx EOB PDFs | Supported |
@@ -21,6 +22,19 @@ your existing signed-in session.
 | Fidelity Credit Card | Card statements | Not supported |
 
 Providers deliberately use separate adapters rather than a shared model.
+
+## GCX orders and rewards
+
+On **My Orders**, start a scan to read the paginated order history. Only confirmed digital
+deliveries are included. The price after savings, card face value, dated balance and checkout
+total are distinct. The balance may be manually maintained and does not establish redemption.
+Receipts contain the order number and up to four visible characters from a masked serial.
+The optional signed-in order link applies to new receipts. The extension never reveals codes
+or requests PINs. **Get missing receipts** skips complete receipts already held.
+
+On **My GCX Cash**, send or download the visible balance and activity separately. This rewards
+balance is independent of the cards bought on the site. Saving either kind of evidence leaves
+the ledger unchanged.
 
 ## AMZ receipts and optional imports
 

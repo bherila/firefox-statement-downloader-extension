@@ -52,6 +52,8 @@
         "https://workplaceservices.fidelity.com/mybenefits/savings2/*",
         "https://www.doordash.com/*",
         "https://apps.goshippo.com/*",
+        "https://gcx.app/my_orders*",
+        "https://gcx.app/my_raise_cash*",
         "https://__AMZ_HOST__/gp/css/order-history*",
         "https://__AMZ_HOST__/your-orders/*",
         "https://__AMZ_HOST__/fopo/order-details*",
@@ -75,6 +77,7 @@
         "providers/etrade.js",
         "providers/doordash.js",
         "providers/shippo.js",
+        "providers/gcx.js",
         "providers/amz.js",
         "providers/amz-gift-cards.js",
         "content.js"
