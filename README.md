@@ -181,7 +181,7 @@ text. The order date is the day at the store, taken from the store's own time zo
 
 Shippo's Billing page reads a REST API on another host with a token it keeps to itself. The background
 notes that token from the page's own requests, per tab and in memory only, and makes the invoice reads
-itself; the page never receives it. Only invoice reads are allowed. 
+itself; the page never receives it. Only invoice reads are allowed.
 
 No provider is forced through Coinbase's monthly report-generation model.
 
