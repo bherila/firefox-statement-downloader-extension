@@ -14,7 +14,8 @@ const expectedPermissions = [
   'https://accounts.coinbase.com/*', `${amz.reportsOrigin}/*`,
   'https://digitalservices.fidelity.com/*', 'https://dpservice.fidelity.com/*',
   'https://workplaceservices.fidelity.com/*', 'https://www.wealthfront.com/*',
-  'https://connect.meritain.com/*', 'https://ext-web.etrade.com/*', 'https://www.doordash.com/*', 'https://service.goshippo.com/*',
+  'https://connect.meritain.com/*', 'https://ext-web.etrade.com/*', 'https://www.doordash.com/*',
+  'https://apps.goshippo.com/*', 'https://service.goshippo.com/*',
   'https://pfifi.com/*', 'webRequest', 'downloads', 'storage', `${amz.origin}/*`, 'alarms', 'identity',
 ];
 
@@ -31,6 +32,16 @@ test('manifest template expands exact narrow origins without widening permission
   ].map((route) => `${amz.origin}${route}`));
   assert.ok(!JSON.stringify(manifest).includes('__AMZ_HOST__'));
   assert.throws(() => buildManifest({ unknown: '__UNKNOWN_HOST__' }), /Unexpanded/);
+});
+
+test('Shippo billing needs webRequest access to both the requesting page and the invoice API', () => {
+  const manifest = buildManifest();
+  const billing = manifest.content_scripts.find((entry) => entry.js.includes('providers/shippo.js'));
+  assert.ok(billing.matches.includes('https://apps.goshippo.com/*'));
+  assert.ok(manifest.background.scripts.includes('core/shippo-session.js'));
+  assert.ok(manifest.permissions.includes('webRequest'));
+  assert.deepEqual(manifest.permissions.filter((permission) => permission.includes('goshippo.com')).sort(),
+    ['https://apps.goshippo.com/*', 'https://service.goshippo.com/*']);
 });
 
 test('package emits a loadable manifest and includes every unchanged runtime dependency', () => {
