@@ -121,6 +121,16 @@ test('a lapsed session, a refusal, or three failures in a row stop the run', asy
   }
 });
 
+test('pf refusing after its retries stops the run before the next statement is fetched', async () => {
+  const { click, downloads } = harness({ listing: { accounts: [one], documents: [statement('a', '2025-03-31'), statement('b', '2025-04-30')] }, answers: {
+    pfConnect: { connected: true }, pfAccounts: { accounts: [] },
+    pfCompare: (message) => ({ result: { accounts: [matched], documents: message.documents.map(({ ref }) => ({ ref, status: 'missing', reason: 'newer', account_ids: [7] })) } }),
+    pfImportStatement: { ok: false, error: 'Too many requests', status: 429 },
+  } });
+  await click('Get missing statements');
+  assert.deepEqual(downloads, ['a']);
+});
+
 test('a statement that waits shows its warnings and imports when the owner approves it', async () => {
   const item = { id: 's1', title: 'new', ready: false, period: { from: '2025-04-01', to: '2025-04-30' }, totalsAgree: true,
     warnings: [{ severity: 'blocking', message: 'Example warning' }],

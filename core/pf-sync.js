@@ -9,7 +9,7 @@
   async function ask(action, extra = {}) {
     const result = await root.browser.runtime.sendMessage({ action, ...extra });
     if (!result || !result.ok) {
-      throw Object.assign(new Error(result?.error || 'The extension background is unavailable.'), { signIn: result?.signIn === true });
+      throw Object.assign(new Error(result?.error || 'The extension background is unavailable.'), { signIn: result?.signIn === true, status: result?.status });
     }
     return result;
   }

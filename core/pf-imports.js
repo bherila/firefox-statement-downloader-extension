@@ -163,7 +163,7 @@
     const OPTIONS_URL = browser.runtime.getURL('options.html');
     const access = () => browser.permissions.contains({ origins: [`${FSD.pfClient.ORIGIN}/*`] });
     const reply = (operation) => Promise.resolve().then(operation).then((/** @type {any} */ result) => ({ ok: true, ...result }))
-      .catch((error) => ({ ok: false, error: error.message || 'pf request failed.', signIn: error.code === 'pf_sign_in' }));
+      .catch((error) => ({ ok: false, error: error.message || 'pf request failed.', signIn: error.code === 'pf_sign_in', status: error.status }));
     const ids = (value) => (Array.isArray(value) ? value.filter((id) => Number.isSafeInteger(id) && id > 0) : []);
 
     function disconnect() {
@@ -204,7 +204,7 @@
             // Only Coinbase's report storage needs this; the page can't read that host.
             if (site !== 'coinbase' || new URL(message.url).origin !== FSD.amz.reportsOrigin) throw new Error('The statement is on an unexpected host.');
             const response = await root.fetch(message.url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
-            if (!response.ok) throw new Error(`The statement could not be read (HTTP ${response.status}).`);
+            if (!response.ok) throw Object.assign(new Error(`The statement could not be read (HTTP ${response.status}).`), { status: response.status });
             bytes = new Uint8Array(await response.arrayBuffer());
           }
           return imports.importStatement({ bytes, filename, title: String(message.title || filename), accountIds: ids(message.accountIds) });

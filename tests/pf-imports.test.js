@@ -160,6 +160,8 @@ test('the background reads only Coinbase’s own report storage', async () => {
   assert.equal((await ask('https://example.test/report.pdf', coinbase)).ok, false);
   assert.equal((await ask(`${amz.reportsOrigin}/report.pdf`, page)).ok, false);
   assert.equal(calls.length, 0);
-  assert.match((await ask(`${amz.reportsOrigin}/report.pdf`, coinbase)).error, /HTTP 500/);
+  const refused = await ask(`${amz.reportsOrigin}/report.pdf`, coinbase);
+  assert.match(refused.error, /HTTP 500/);
+  assert.equal(refused.status, 500, 'the page needs the status to know when to stop');
   assert.equal(calls.length, 1);
 });
