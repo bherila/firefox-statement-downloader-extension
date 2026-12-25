@@ -1,2 +1,4 @@
 overrides:
   'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
+  # The test parser uses getFeed from domutils. Version 3 has no patched release.
+  'htmlparser2@10.1.0>domutils': 4.1.2
