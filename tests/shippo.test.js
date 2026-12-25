@@ -151,3 +151,20 @@ test('bad requests stop the batch and identify which invoice read failed', async
     (error) => error.blocked && error.status === 400 && /items/.test(error.message));
   assert.equal(asked.length, 2);
 });
+
+test('only adjustment reads use the newer billing API version on every page', async () => {
+  const { observe, get, requests } = session();
+  observe();
+  const base = `/v1/invoices/${ID}1`;
+  for (const [path, version] of [
+    ['/v1/invoices/?page=1&results=25', '2014-02-11'],
+    [base, '2014-02-11'],
+    [base + '/items?results=200', '2014-02-11'],
+    [base + '/adjustments', '2018-02-08'],
+    [base + '/adjustments?page=2', '2018-02-08'],
+    [base + '/items?page=2&results=200', '2014-02-11'],
+  ]) {
+    assert.equal((await get(path)).ok, true);
+    assert.equal(requests.at(-1).headers['Shippo-API-Version'], version, path);
+  }
+});
