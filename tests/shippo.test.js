@@ -62,6 +62,50 @@ test('credits, adjustments and tax are separate charges that add up to the total
   assert.throws(() => provider.helpers.toReceipt(invoice(1, { total_currency: 'CAD' }), [], []), /US dollar/);
 });
 
+const otherItem = (amount) => label(amount, { invoice_item_type: 'OTHER' });
+
+test('a credit included in the item list stays visible but reduces the invoice only once', () => {
+  const { provider } = harness(() => ({}));
+  const bill = invoice(1, { charge_total: 40, credit_applied_total: -5.5, total_amount: 34.5, tax: null, total_adjustment_amount: null });
+  const result = plain(provider.helpers.toReceipt(bill, [label(40), otherItem(-5.5)], []));
+  assert.deepEqual(result.charges, [{ label: 'Shipping labels', amount_cents: 4000 }, { label: 'Credit applied', amount_cents: -550 }]);
+  assert.deepEqual(result.items.map((item) => item.line_total_cents), [4000, -550]);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('split item credits preserve positive fees, separate adjustments and tax', () => {
+  const { provider } = harness(() => ({}));
+  const bill = invoice(1, { charge_total: '42.00', credit_applied_total: '-5.50', total_amount: 37.25, tax: 1, total_adjustment_amount: -0.25 });
+  const result = plain(provider.helpers.toReceipt(bill, [label(40), otherItem(2), otherItem(-3.12), otherItem(-2.38)], [{ amount: -0.25 }]));
+  assert.deepEqual(result.charges.map((charge) => charge.amount_cents), [4000, 200, -25, -550, 100]);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('an equal discount and invoice credit remain distinct when the subtotal includes the discount', () => {
+  const { provider } = harness(() => ({}));
+  const bill = invoice(1, { charge_total: 34.5, credit_applied_total: -5.5, total_amount: 29 });
+  const result = plain(provider.helpers.toReceipt(bill, [label(40), otherItem(-5.5)], []));
+  assert.deepEqual(result.charges.map((charge) => charge.amount_cents), [4000, -550, -550]);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('ambiguous items and missing or conflicting invoice totals retain the mismatch warning', () => {
+  const { provider } = harness(() => ({}));
+  const bill = invoice(1, { charge_total: 40, credit_applied_total: -5.5, total_amount: 34.5 });
+  for (const [overrides, lines] of [
+    [{ charge_total: null }, [label(40), otherItem(-5.5)]],
+    [{ charge_total: 39 }, [label(40), otherItem(-5.5)]],
+    [{ total_amount: 34 }, [label(40), otherItem(-5.5)]],
+    [{ tax: 'invalid' }, [label(40), otherItem(-5.5)]],
+    [{}, [label(40), otherItem(-5.5), otherItem(null)]],
+    [{}, [label(40), label(-5.5)]],
+    [{}, [label(41), otherItem(-6.5)]],
+  ]) {
+    const result = provider.helpers.toReceipt({ ...bill, ...overrides }, lines, []);
+    assert.ok(result.warnings.includes('charges_total_mismatch'));
+  }
+});
+
 test('every page of invoices is read, and one Shippo has not charged yet is left out', async () => {
   const { provider } = harness((requested) => (requested.includes('page=1')
     ? { count: 3, next: 'more', results: [invoice(3, { status: 'OPEN' }), invoice(2)] } : { count: 3, next: null, results: [invoice(1)] }));
