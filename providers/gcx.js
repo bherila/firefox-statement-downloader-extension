@@ -121,7 +121,7 @@
     async readOptions() { return { links: Boolean(includeLinks?.checked) }; },
     async discoverDocuments(options, report, controller) {
       const { receipts } = await list(report, controller, options?.links === true);
-      return receipts.map(({ orderId, title, entry }) => app.normalizeDocument('gcx', { id: orderId, title, category: 'Orders',
+      return receipts.map(({ orderId, title, entry }) => app.normalizeDocument('gcx', { id: orderId, title, category: 'Receipts',
         date: entry.order_date_text, filename: `GCX/${entry.order_date_text} GCX ${orderId}.json`, metadata: { entry } }));
     },
     async downloadDocument(document) { return app.receiptFile(document.metadata.entry, document.filename); },
@@ -198,7 +198,7 @@
     async discoverDocuments() {
       const snapshot = cashSnapshot(root.document);
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      return [app.normalizeDocument('gcx-cash', { id: stamp, title: 'GCX Cash balance and activity', category: 'GCX Cash',
+      return [app.normalizeDocument('gcx-cash', { id: stamp, title: 'GCX Cash balance and activity', category: 'gift-card-balance',
         date: stamp.slice(0, 10), filename: `GCX/${stamp} GCX Cash.json`, metadata: { snapshot } })];
     },
     async downloadDocument(document) { return app.receiptFile(document.metadata.snapshot, document.filename); },
