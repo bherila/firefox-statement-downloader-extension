@@ -14,14 +14,19 @@
     if (app.isStopped(controller)) throw Object.assign(new Error('Stopped.'), { stopped: true });
   }
 
-  async function pause(controller) {
-    await Promise.race([app.sleep(Math.round(DELAY_MS * (0.7 + Math.random() * 0.6))), app.waitForStop(controller)]);
+  let nextRequestAt = 0;
+  /** Spaces every request to Shippo, whichever part of the run makes it. */
+  async function pace(controller) {
     stopIfAsked(controller);
+    const wait = nextRequestAt - Date.now();
+    if (wait > 0) await Promise.race([app.sleep(wait), app.waitForStop(controller)]);
+    stopIfAsked(controller);
+    nextRequestAt = Date.now() + Math.round(DELAY_MS * (0.7 + Math.random() * 0.6));
   }
 
   /** The background holds Shippo's access token and makes the request; the page only gets the answer. */
   async function get(path, controller) {
-    stopIfAsked(controller);
+    await pace(controller);
     const answer = await root.browser.runtime.sendMessage({ action: 'shippoGet', path });
     if (!answer?.ok) {
       throw Object.assign(new Error(answer?.error || 'The extension background is unavailable.'),
@@ -41,7 +46,6 @@
         if (Number.isSafeInteger(body.count) && rows.length !== body.count) throw new Error(`Shippo listed ${rows.length} of ${body.count} rows.`);
         return rows;
       }
-      await pause(controller);
     }
     throw new Error('Shippo returned too many pages.');
   }
@@ -68,7 +72,7 @@
     for (const line of lines) {
       const amount = cents(line.amount);
       if (amount === null) {
-        warnings.push('A label’s amount could not be read.');
+        warnings.push('unparsed_items');
         continue;
       }
       const isLabel = line.invoice_item_type === 'LABEL_PAYMENT';
@@ -93,10 +97,9 @@
         quantity: 1, quantity_unit: 'each', unit_price_cents: amount, line_total_cents: amount });
     }
     const total = cents(invoice.total_amount);
-    if (total === null) warnings.push('The total could not be read.');
-    else if (charges.reduce((sum, charge) => sum + charge.amount_cents, 0) !== total) warnings.push('The charges do not add up to the total.');
-    if (!items.length) warnings.push('No labels were listed.');
-    if (items.length > MAX_ITEMS) warnings.push(`Only the first ${MAX_ITEMS} lines were kept.`);
+    if (total === null) warnings.push('order_total_missing');
+    else if (charges.reduce((sum, charge) => sum + charge.amount_cents, 0) !== total) warnings.push('charges_total_mismatch');
+    if (!items.length || items.length > MAX_ITEMS) warnings.push('unparsed_items');
     return {
       schema: 'shippo.invoice.v1', marketplace: 'goshippo.com', currency: 'USD', order_id: String(invoice.number), source_url: PAGE,
       store_name: null, order_date_text: invoice.invoice_display_date.slice(0, 10), status_text: text(invoice.status, 100) || null, delivery_date_text: null,

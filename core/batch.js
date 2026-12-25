@@ -254,7 +254,7 @@
           if (isStopped(stopController) || (error && error.stopped)) {
             return { stopped: true };
           }
-          if ((error && error.blocked) || attempt === attempts || isStopped(stopController)) {
+          if ((error && (error.blocked || error.sessionExpired)) || attempt === attempts || isStopped(stopController)) {
             break;
           }
           const retryMs = (error && error.status === 429 ? 4 : 1) * retryDelayMs * Math.pow(2, attempt - 1);
@@ -332,7 +332,8 @@
           ...progress,
           message: `${progressLabel(progress)}: Failed ${document.title}: ${errorMessage(error)} (${progress.remaining} remaining).`,
         });
-        if (error && error.blocked) {
+        // Neither a refusal nor a lapsed sign-in gets better by asking for the next file.
+        if (error && (error.blocked || error.sessionExpired)) {
           summary.stopped = true;
           stopController.stop(errorMessage(error));
           break;

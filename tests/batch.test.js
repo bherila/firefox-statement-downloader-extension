@@ -214,6 +214,37 @@ test('batch does not retry a terminal refusal and stops before later documents',
   assert.equal(events.includes('download-retry'), false);
 });
 
+test('a lapsed sign-in stops the batch without a retry', async () => {
+  const fake = createBrowser();
+  const FSD = loadCore(fake);
+  const calls = [];
+  const events = [];
+  const provider = {
+    id: 'meritain',
+    async discoverDocuments() {
+      return [doc('expired'), doc('later')];
+    },
+    async downloadDocument(document) {
+      calls.push(document.id);
+      const error = new Error('request refused');
+      error.sessionExpired = true;
+      throw error;
+    },
+  };
+
+  const summary = await FSD.runBatch({
+    provider,
+    options: { attempts: 3, delayMs: 0, retryDelayMs: 0 },
+    report: (event) => events.push(event.type),
+  });
+
+  assert.deepEqual(calls, ['expired']);
+  assert.equal(summary.attempted, 1);
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.stopped, true);
+  assert.equal(events.includes('download-retry'), false);
+});
+
 test('stop controller ends the batch after the active document', async () => {
   const fake = createBrowser();
   const FSD = loadCore(fake);

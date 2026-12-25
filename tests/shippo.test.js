@@ -26,13 +26,14 @@ function harness(answers) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), scope);
   }
   const FSD = scope.FinancialStatementDownloader;
-  FSD.sleep = async () => {};
-  return { provider: FSD.providers.shippo, asked };
+  const waits = [];
+  FSD.sleep = async (ms) => { waits.push(ms); };
+  return { provider: FSD.providers.shippo, asked, waits };
 }
 const listOf = (results, extra = {}) => ({ count: results.length, next: null, results, ...extra });
 
 test('an invoice becomes a receipt with one line per label, and the cardholder is left out', async () => {
-  const { provider, asked } = harness((requested) => {
+  const { provider, asked, waits } = harness((requested) => {
     if (requested.includes('/items')) return listOf([label(7.1), label(5.25)]);
     if (requested.includes('/adjustments')) return listOf([]);
     return invoice(1, { payment_details: [{ amount: 12.35, last_four: '0001', name: 'EXAMPLE PERSON' }] });
@@ -45,6 +46,9 @@ test('an invoice becomes a receipt with one line per label, and the cardholder i
     charges: [{ label: 'Shipping labels', amount_cents: 1235 }], payments: [{ method: 'Card', last4: '0001', amount_cents: 1235 }], total_cents: 1235, warnings: [],
   });
   assert.equal(asked.length, 3);
+  // Every request after the first waits its turn, including the ones for a single invoice.
+  assert.equal(waits.length, 2);
+  assert.ok(waits.every((ms) => ms > 900 && ms <= 1950), String(waits));
 });
 
 test('credits, adjustments and tax are separate charges that add up to the total', () => {
@@ -54,7 +58,7 @@ test('credits, adjustments and tax are separate charges that add up to the total
   assert.equal(result.warnings.length, 0);
   assert.equal(result.items.length, 2);
   const wrong = provider.helpers.toReceipt(invoice(1), [label(1)], []);
-  assert.ok(plain(wrong.warnings).some((warning) => /add up/.test(warning)));
+  assert.deepEqual(plain(wrong.warnings), ['charges_total_mismatch']);
   assert.throws(() => provider.helpers.toReceipt(invoice(1, { total_currency: 'CAD' }), [], []), /US dollar/);
 });
 
@@ -102,12 +106,12 @@ test('the token stays in the background, belongs to one tab, and goes only to Sh
   assert.match((await get()).error, /Reload/);
 });
 
-test('ignores tokens from other origins and private windows, and answers only the billing page', async () => {
+test('ignores tokens from other origins and private windows, and answers only Shippo’s own pages', async () => {
   const { observe, get, requests } = session();
   for (const extra of [{ originUrl: 'https://example.test/' }, { originUrl: 'https://apps.goshippo.com.example.test/' }, { incognito: true }, { tabId: -1 }]) observe(extra);
   assert.match((await get()).error, /Reload/);
   observe();
-  for (const sender of [{ url: 'https://apps.goshippo.com/orders' }, { frameId: 2 }, { tab: { id: 4, incognito: true } }, { tab: undefined }]) assert.equal(get(undefined, sender), undefined);
+  for (const sender of [{ url: 'https://example.test/' }, { url: 'https://apps.goshippo.com.example.test/' }, { frameId: 2 }, { tab: { id: 4, incognito: true } }, { tab: undefined }]) assert.equal(get(undefined, sender), undefined);
   assert.equal(requests.length, 0);
 });
 
