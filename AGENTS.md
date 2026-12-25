@@ -62,6 +62,12 @@ annotation the registry is untyped and a provider missing a method its callers
 invoke by name fails only at runtime, on a live financial site. This has happened;
 the annotation is what makes `pnpm typecheck` catch it instead.
 
+A provider that sets `statementImport` gets **Get missing statements**. Its `list()` returns every
+period statement the site offers with the accounts each covers; `core/pf-sync.js` asks pf which are
+missing and runs the import. Tokens, previews and the decision to import stay in the background
+(`core/pf-client.js`, `core/pf-imports.js`): never decide what is missing or clean from local state,
+and never send a token or a preview's `confirm` to a page.
+
 ## Things that are true here and cost time to rediscover
 
 **Prefer the site's own API to its DOM.** Both rewritten providers replaced DOM

@@ -18,11 +18,25 @@ interface FsdProvider {
   downloadDocument(document: any, report?: any, controller?: any): Promise<any>;
   loadState?(): Promise<any>;
   observePage?(): Promise<void>;
+  /** Set by providers whose statements pf can be asked about and sent. */
+  statementImport?: FsdStatementImport;
   passive?: boolean;
   matches?(url: string): boolean;
   requiresDateRange?: boolean;
   docTypes?: Array<{ code: string; label: string }>;
   helpers?: Record<string, any>;
+}
+
+interface FsdStatementImport {
+  /** Every statement the site offers, with the accounts each covers. `onRequest`: the site makes one for any period. */
+  list(report?: any, controller?: any): Promise<{
+    accounts: Array<{ ref: string; label: string; siteAccount: string; number: string | null }>;
+    documents: Array<{ document: any; periodEnd: string; accounts: string[] }>;
+    onRequest?: boolean;
+  }>;
+  /** Turns a downloaded file into one pf can read. */
+  prepare?(outcome: any): { data: Uint8Array; filename: string };
+  delayMs?: number;
 }
 
 interface FsdBatchOptions {

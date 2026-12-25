@@ -71,6 +71,37 @@ controls. These are unreviewed source observations. Gift-card wallet balances, a
 receipt matching, split-funding reconciliation, and expiration tracking require future
 reviewed workflows. See [docs/amz-gift-cards.md](docs/amz-gift-cards.md).
 
+## Missing statements
+
+**Get missing statements**, at the top of the drawer, asks pfifi.com (pf) which of the statements this
+site offers it doesn't have, then gets and imports only those. pf decides from its own stored
+statements; Firefox's download history plays no part, and nothing is saved to the download folder.
+
+1. **Connect.** The first time in each Firefox session, the settings page opens. Choose **Connect to
+   pf**, allow access to pfifi.com, and approve the request there. The access is kept in memory only
+   and ends when Firefox closes. Only a public client id is stored.
+2. **Match accounts.** pf recognizes an account by its full number. Where a site shows only part of one,
+   or its own id, you choose the pf account once and pf remembers it.
+3. **Import.** Gaps in an account's history and statements newer than the last are fetched oldest
+   first, one at a time. A statement is imported without review only when pf calls it clean: every
+   account matched by full number or by an answer you gave, the printed totals agree, and there are
+   no warnings. Any other waits in the drawer with its warnings. One unmatched account holds the
+   whole file.
+4. **Older statements**, from before pf's history of an account starts, are offered separately.
+
+A statement pf has no parser for goes to its import queue, which may use the AI processing you
+configured there. NetBenefits statements always do: pf takes no web pages, so the statement's text is
+sent. Statements still waiting when you close the page stay missing, and are found again next time.
+
+| Institution | How pf reads its statements |
+| --- | --- |
+| Fidelity, E*TRADE, Wealthfront, Coinbase | pf's own parsers |
+| NetBenefits | Import queue, for review |
+
+The run stops at the first sign of a lapsed session, a refusal or a rate limit from the site, and
+after three failures in a row. Coinbase and NetBenefits make a statement for any period asked for, so
+only periods that continue pf's history are requested.
+
 Retail Fidelity, NetBenefits, and the credit card are three separate archives, not one.
 The retail document APIs return nothing for workplace or card accounts even though both
 appear in the retail account list, so documents for them have to come from their own
@@ -216,6 +247,8 @@ works and what to do if hooks are not firing.
 - Provider settings and completed-document IDs remain in Firefox extension-local storage.
 - Downloads go through Firefox's downloads API or the institution's own download control.
 - Host permissions are limited to the supported institutions and their known report hosts.
+  Access to pfifi.com is optional and asked for when you connect.
+- Documents pages never receive the pf access token or the code that approves an import.
 
 Financial sites change frequently. Review the document count and filenames reported by the
 drawer, use conservative delays, and verify downloaded files. This project is independent

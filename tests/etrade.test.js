@@ -400,3 +400,27 @@ test('stops rather than retrying when E*TRADE refuses document traffic', async (
   }, null, controller), (error) => error.status === 429 && error.blocked === true);
   assert.equal(controller.stopped, true);
 });
+
+test('lists only client statements for pf, with the site\'s own account key and a masked number', async () => {
+  const metadata = metadataPayload();
+  metadata.accountList[0].accountDisplayValue = 'Example Brokerage -0001';
+  const searched = [];
+  global.fetch = async (url, init) => {
+    if (url.includes('/oauth2/token')) return jsonResponse(tokenPayload());
+    if (url.includes('usermetadata')) return jsonResponse(metadata);
+    const filters = JSON.stringify(JSON.parse(init.body));
+    searched.push(filters);
+    return jsonResponse(filters.includes('2024')
+      ? { numFound: 1, defaultDocumentList: [rawDocument(1, 'ClientStatements')] } : { numFound: 0, defaultDocumentList: [] });
+  };
+  const provider = loadProvider();
+  global.FinancialStatementDownloader.sleep = async () => {};
+
+  const { accounts, documents } = await provider.statementImport.list();
+
+  assert.deepEqual(accounts, [{ ref: 'EXAMPLE_ACCOUNT', label: 'Example Brokerage -0001', siteAccount: 'EXAMPLE_ACCOUNT', number: 'XXXX-0001' }]);
+  assert.equal(documents.length, 1);
+  assert.deepEqual(documents[0].accounts, ['EXAMPLE_ACCOUNT']);
+  assert.match(documents[0].periodEnd, /^2024-01-\d{2}$/);
+  assert.ok(searched.every((filters) => filters.includes('ClientStatements') && !filters.includes('TradeConfirmations')));
+});

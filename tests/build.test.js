@@ -15,7 +15,7 @@ const expectedPermissions = [
   'https://digitalservices.fidelity.com/*', 'https://dpservice.fidelity.com/*',
   'https://workplaceservices.fidelity.com/*', 'https://www.wealthfront.com/*',
   'https://connect.meritain.com/*', 'https://ext-web.etrade.com/*',
-  'webRequest', 'downloads', 'storage', `${amz.origin}/*`, 'alarms',
+  'webRequest', 'downloads', 'storage', `${amz.origin}/*`, 'alarms', 'identity',
 ];
 
 test('manifest template expands exact narrow origins without widening permissions', () => {

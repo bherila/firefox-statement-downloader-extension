@@ -533,6 +533,60 @@
     return headings.find((element) => /statement/i.test(element.textContent || '')) || null;
   }
 
+  // Only whole quarters: a period still running would be stored as if complete.
+  async function listStatements(report, controller) {
+    const quarterEnd = new Date();
+    quarterEnd.setUTCMonth(Math.floor(quarterEnd.getUTCMonth() / 3) * 3, 0);
+    const documents = await discoverDocuments({ startDate: retentionFloor(), endDate: toIso(quarterEnd),
+      granularity: 'QUARTERLY', includeTransactions: false }, report, controller);
+    const whole = documents.filter((document_) => document_.metadata.period.start.slice(8) === '01');
+    const ref = String(requirePlanContext().sodPlan);
+    return {
+      onRequest: true,
+      accounts: [{ ref, label: whole[0]?.account || ref, siteAccount: ref, number: null }],
+      documents: whole.map((document_) => ({
+        document: app.normalizeDocument(PROVIDER_ID, document_), periodEnd: document_.date, accounts: [ref],
+      })),
+    };
+  }
+
+  // pf takes no web pages. The statement's text, one table row to a line, is
+  // what its import queue reads.
+  function statementText(html) {
+    const page = new root.DOMParser().parseFromString(html, 'text/html');
+    page.querySelectorAll('script, style, noscript, template, input').forEach((element) => element.remove());
+    const lines = [];
+    const tidy = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+    const add = (text) => { const line = tidy(text); if (line) lines.push(line); };
+    (function read(/** @type {Element} */ node) {
+      let inline = '';
+      for (const child of node.childNodes) {
+        const name = child.nodeName.toUpperCase();
+        if (name === '#TEXT') { inline += child.textContent; continue; }
+        if (child.nodeType !== 1) continue;
+        const inner = /** @type {Element} */ (child);
+        if (['A', 'B', 'EM', 'I', 'SPAN', 'STRONG', 'SUP', 'SUB', 'FONT'].includes(name) && !inner.querySelector('table, div, p')) {
+          inline += child.textContent;
+          continue;
+        }
+        add(inline);
+        inline = '';
+        if (name === 'TR' && !inner.querySelector('table')) {
+          const cells = [...inner.children].map((cell) => tidy(cell.textContent));
+          if (cells.some(Boolean)) lines.push(cells.join('\t'));
+        } else read(inner);
+      }
+      add(inline);
+    })(page.body);
+    return `${lines.join('\n')}\n`;
+  }
+
+  function prepareStatement(outcome) {
+    const text = statementText(new root.TextDecoder().decode(outcome.data));
+    if (!/\d/.test(text)) throw new Error('The NetBenefits statement has no readable figures');
+    return { data: encodeText(text), filename: outcome.filename.replace(/\.html$/, '.txt') };
+  }
+
   /** @type {FsdProvider} */
   const provider = {
     id: PROVIDER_ID,
@@ -551,6 +605,7 @@
     loadState,
     discoverDocuments,
     downloadDocument,
+    statementImport: { list: listStatements, prepare: prepareStatement, delayMs: 2500 },
   };
 
   provider.helpers = {
@@ -564,6 +619,7 @@
     looksBlocked,
     statementRangeMatches,
     encodeText,
+    statementText,
     lastDayOfMonth,
     GRANULARITIES,
     SOD_URL,

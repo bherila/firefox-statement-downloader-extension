@@ -620,6 +620,21 @@
       || null;
   }
 
+  // The site shows only the end of an account number, so pf asks the owner to
+  // match each account once and remembers the answer.
+  async function listStatements(report, controller) {
+    const documents = await discoverDocuments({ docTypes: ['ClientStatements'] }, report, controller);
+    const labels = new Map();
+    for (const document of documents) labels.set(document.metadata.keyAccountNo, document.account);
+    return {
+      accounts: [...labels].map(([key, label]) => {
+        const ending = /(\d{3,4})\D*$/.exec(label);
+        return { ref: key, label, siteAccount: key, number: ending ? `XXXX-${ending[1]}` : null };
+      }),
+      documents: documents.map((document) => ({ document, periodEnd: document.date, accounts: [document.metadata.keyAccountNo] })),
+    };
+  }
+
   /** @type {FsdProvider} */
   const provider = {
     id: PROVIDER_ID,
@@ -644,6 +659,7 @@
     docTypes: DOC_TYPES,
     discoverDocuments,
     downloadDocument,
+    statementImport: { list: listStatements, delayMs: 1600 },
   };
 
   provider.helpers = {

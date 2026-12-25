@@ -277,6 +277,45 @@
     return Boolean(template && template.email && template.profile_id);
   }
 
+  function statementDocument(reportType, year, month, delayMs) {
+    const monthString = `${year}-${pad2(month)}`;
+    const type = REPORT_TYPES[reportType];
+    const raw = {
+      id: `${reportType}:${monthString}`,
+      title: `${type.label} — ${monthString}`,
+      category: reportType === 'account' ? 'statements' : 'trade-confirmations',
+      date: `${monthString}-01`,
+      filename: `CoinbaseProStatements/${type.folder}/${monthString}.pdf`,
+      metadata: {
+        reportType,
+        periodStart: isoStartOfMonth(year, month),
+        periodEnd: isoEndOfMonth(year, month),
+        delayMs,
+      },
+    };
+    return typeof app.normalizeDocument === 'function'
+      ? app.normalizeDocument(PROVIDER_ID, raw)
+      : Object.assign({ provider: PROVIDER_ID }, raw);
+  }
+
+  // Coinbase makes a report for any month asked for, so the months are offered
+  // to pf, which knows where this account's history starts.
+  async function listStatements() {
+    const template = await loadTemplate();
+    if (!templateIsValid(template)) throw new Error('Coinbase is not calibrated; click a PDF/CSV link once first.');
+    const lastMonth = new Date();
+    lastMonth.setUTCDate(0);
+    const ref = String(template.profile_id);
+    return {
+      onRequest: true,
+      accounts: [{ ref, label: 'Coinbase', siteAccount: ref, number: null }],
+      documents: monthsInRange(2015, 1, lastMonth.getUTCFullYear(), lastMonth.getUTCMonth() + 1).map(({ year, month }) => {
+        const document = statementDocument('account', year, month);
+        return { document, periodEnd: document.metadata.periodEnd.slice(0, 10), accounts: [ref] };
+      }),
+    };
+  }
+
   const provider = {
     id: PROVIDER_ID,
     label: 'Coinbase',
@@ -415,26 +454,9 @@
         normalized.endMonth
       )) {
         if (isStopped(controller)) break;
-        const monthString = `${year}-${pad2(month)}`;
         for (const reportType of normalized.types) {
           if (isStopped(controller)) break;
-          const type = REPORT_TYPES[reportType];
-          const raw = {
-            id: `${reportType}:${monthString}`,
-            title: `${type.label} — ${monthString}`,
-            category: reportType === 'account' ? 'statements' : 'trade-confirmations',
-            date: `${monthString}-01`,
-            filename: `CoinbaseProStatements/${type.folder}/${monthString}.pdf`,
-            metadata: {
-              reportType,
-              periodStart: isoStartOfMonth(year, month),
-              periodEnd: isoEndOfMonth(year, month),
-              delayMs: normalized.delayMs,
-            },
-          };
-          documents.push(typeof app.normalizeDocument === 'function'
-            ? app.normalizeDocument(PROVIDER_ID, raw)
-            : Object.assign({ provider: PROVIDER_ID }, raw));
+          documents.push(statementDocument(reportType, year, month, normalized.delayMs));
         }
       }
       notify(report, 'discovered', `Found ${documents.length} Coinbase reports`, {
@@ -463,6 +485,8 @@
         filename: document.filename,
       };
     },
+
+    statementImport: { list: listStatements, delayMs: 3000 },
   };
 
   app.providers.coinbase = provider;

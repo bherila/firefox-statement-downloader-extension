@@ -364,6 +364,21 @@
     return heading || document.querySelector('select[name="selectedDocumentType"]') || null;
   }
 
+  // An interim statement is a snapshot, not a period of its own.
+  const PERIOD_STATEMENTS = ['STATEMENT', 'GREEN_DOT_STATEMENT'];
+
+  async function listStatements(report, controller) {
+    const documents = (await discoverDocuments({ startDate: '2008-01-01', endDate: isoToday(), docTypes: ['STATEMENTS'] }, report, controller))
+      .filter((document) => PERIOD_STATEMENTS.includes(document.metadata.rawType));
+    const labels = new Map(documents.map((document) => [String(document.metadata.accountId), document.account]));
+    return {
+      accounts: [...labels].map(([id, label]) => ({ ref: id, label, siteAccount: id, number: null })),
+      documents: documents.map((document) => ({
+        document: app.normalizeDocument(PROVIDER_ID, document), periodEnd: document.date, accounts: [String(document.metadata.accountId)],
+      })),
+    };
+  }
+
   /** @type {FsdProvider} */
   const provider = {
     id: PROVIDER_ID,
@@ -382,6 +397,7 @@
     loadState,
     discoverDocuments,
     downloadDocument,
+    statementImport: { list: listStatements },
   };
 
   provider.helpers = {

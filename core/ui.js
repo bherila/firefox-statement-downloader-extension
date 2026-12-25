@@ -44,6 +44,20 @@
     .status.error { background: #fde8e8; color: #8b1717; }
     .log { border: 1px solid #e0e2e5; border-radius: 6px; background: #fafbfc; font: 11px/1.5 ui-monospace, Menlo, monospace;
       margin-top: 10px; max-height: 260px; overflow: auto; padding: 8px; white-space: pre-wrap; }
+    .pf { border: 1px solid #d7dade; border-radius: 6px; display: grid; font-size: 13px; gap: 8px; margin-bottom: 18px; padding: 12px; }
+    .pf[hidden] { display: none; }
+    .pf h3, .pf h4, .pf p { font-size: 13px; margin: 0; }
+    .pf p { color: #40454d; }
+    .pf label { display: grid; gap: 4px; margin: 6px 0; }
+    .pf select { width: 100%; border: 1px solid #b9bdc4; border-radius: 5px; padding: 6px 8px; background: #fff; color: #15171a; }
+    .pf button { appearance: none; border: 1px solid #a7abb2; border-radius: 6px; background: #f6f7f8; color: #15171a; cursor: pointer; justify-self: start; padding: 8px 11px; }
+    .pf .primary { background: #1769e0; border-color: #1769e0; color: #fff; font-weight: 600; }
+    .pf > div:empty, .pf > p:empty, .pf > ul:empty { display: none; }
+    .pf-review, .pf-older { display: grid; gap: 8px; }
+    .pf-card { border: 1px solid #d7dade; border-radius: 6px; display: grid; gap: 5px; padding: 10px; }
+    .pf p.pf-warning { background: #fff4cf; border-radius: 5px; color: #684f00; padding: 6px 8px; }
+    .pf-results { font-size: 12px; margin: 0; max-height: 180px; overflow: auto; padding-left: 18px; }
+    .pf-results [data-outcome="failed"] { color: #8b1717; }
     .fallback { position: fixed; right: 18px; bottom: 18px; z-index: 2147483646; }
   `;
 
@@ -172,8 +186,29 @@
       if (drawer) buttons().start.disabled = true;
     }
 
+    // The drawer runs one thing at a time, so two runs never double the
+    // requests a site sees and Stop always means the one on screen.
+    function acquire() {
+      if (controller) return null;
+      controller = FSD.createStopController();
+      const { find: findButton, start: startButton, stop: stopButton } = buttons();
+      findButton.disabled = true;
+      startButton.disabled = true;
+      stopButton.disabled = false;
+      return controller;
+    }
+
+    function release() {
+      controller = null;
+      const { find: findButton, start: startButton, stop: stopButton } = buttons();
+      findButton.disabled = !providerReady;
+      startButton.disabled = !found || found.documents.length === 0;
+      stopButton.disabled = true;
+    }
+
     async function find() {
       const { find: findButton, start: startButton } = buttons();
+      if (controller) return;
       if (!providerReady) {
         report({ level: 'error', message: 'Provider controls are still loading.' });
         return;
@@ -200,6 +235,7 @@
 
     async function start() {
       const { find: findButton, start: startButton, stop: stopButton } = buttons();
+      if (controller) return;
       if (!found) {
         report({ level: 'error', message: 'Choose Find documents first.' });
         return;
@@ -236,6 +272,7 @@
               <div><h2>Bulk download</h2><div class="subtitle"></div></div>
               <button class="close" data-action="close" aria-label="Close">×</button>
             </div>
+            <div class="pf" hidden></div>
             <div class="controls"></div>
             <div class="actions">
               <button class="primary" data-action="find" disabled>Find documents</button>
@@ -262,6 +299,11 @@
         await FSD.createProviderStorage(provider.id).clearDone();
         report('Saved download progress was reset.');
       });
+      if (provider.statementImport) {
+        const panel = drawer.shadow.querySelector('.pf');
+        FSD.mountPfPanel({ container: panel, provider, report, acquire, release });
+        panel.hidden = false;
+      }
       document.documentElement.appendChild(drawer.host);
       Promise.resolve(provider.loadState ? provider.loadState() : {}).then((state) => {
         provider.renderControls(drawer.shadow.querySelector('.controls'), state || {});

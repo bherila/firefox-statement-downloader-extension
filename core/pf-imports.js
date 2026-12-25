@@ -1,0 +1,226 @@
+(function initializePfImports(root) {
+  'use strict';
+
+  const FSD = root.FinancialStatementDownloader || {};
+  const MAX_BYTES = 20 * 1024 * 1024;
+  // The site key comes from the page that asked, never from its message.
+  const SITES = [
+    { site: 'fidelity', page: /^https:\/\/digitalservices\.fidelity\.com\/navigate\/ent-documentcenter\// },
+    { site: 'etrade', page: /^https:\/\/us\.etrade\.com\/etx\/pxy\/accountdocs/ },
+    { site: 'wealthfront', page: /^https:\/\/www\.wealthfront\.com\/documents/ },
+    { site: 'coinbase', page: /^https:\/\/accounts\.coinbase\.com\/statements\/pro/ },
+    { site: 'netbenefits', page: /^https:\/\/workplaceservices\.fidelity\.com\/mybenefits\/savings2\// },
+  ];
+  const CONFIRMED = ['account_number', 'confirmed_link'];
+
+  function looksLikePdf(bytes) {
+    return bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+  }
+
+  function siteOf(sender) {
+    if (!sender?.tab || sender.tab.incognito || sender.frameId !== 0 || typeof sender.url !== 'string') return null;
+    return SITES.find((entry) => entry.page.test(sender.url))?.site || null;
+  }
+
+  /** Waits out pf's rate limits, but gives up after a few so a run can't hang for hours. */
+  async function withinLimits(operation) {
+    let refused = null;
+    let tries = 0;
+    try {
+      return await FSD.importClient.withRateLimitRetry(async () => {
+        try { return await operation(); } catch (error) { refused = error; throw error; }
+      }, { check: async () => { tries += 1; return tries <= 5; } });
+    } catch (error) {
+      throw refused || error;
+    }
+  }
+
+  /** What the page needs to show for a statement that waits. The digest that approves it stays here. */
+  function present(item) {
+    const { preview } = item;
+    return {
+      id: item.id,
+      title: item.title,
+      ready: preview.apply_ready === true && typeof preview.confirm === 'string',
+      period: { from: preview.statement?.period_start || null, to: preview.statement?.period_end || null },
+      totalsAgree: preview.verification?.passed ?? null,
+      warnings: (preview.warnings || []).map((warning) => ({ severity: warning.severity, message: String(warning.message || warning.code || '') })),
+      accounts: (preview.accounts || []).map((block) => ({
+        block: block.block,
+        name: block.account_name || block.institution || 'Account',
+        last4: block.account_number_last4 || null,
+        opening: block.opening_balance ?? null,
+        closing: block.closing_balance ?? null,
+        added: block.transactions?.new ?? null,
+        settled: CONFIRMED.includes(block.account?.method) && block.account?.status === 'matched',
+        accountId: block.account?.matched?.acct_id ?? null,
+        candidates: (block.account?.candidates || []).map((candidate) => candidate.acct_id),
+      })),
+    };
+  }
+
+  function createPfImports(client, options = {}) {
+    const call = options.retry || withinLimits;
+    const waiting = new Map();
+    let nextId = 1;
+
+    async function queue(item, purpose, jobType) {
+      const result = await call(() => client.queue(item.reference, purpose, jobType, jobType === 'finance_transactions' ? item.accountId : null));
+      return { outcome: result?.deduplicated === true ? 'already_queued' : 'queued' };
+    }
+
+    async function settle(item, approved = false) {
+      const preview = await call(() => client.preview(item.reference, item.hints));
+      if (preview.status === 'failed') throw new Error(preview.error?.message || 'pf could not read this statement.');
+      if (preview.status === 'already_imported') {
+        waiting.delete(item.id);
+        return { outcome: 'already' };
+      }
+      if (preview.status === 'unsupported') {
+        const fallback = preview.fallback || {};
+        const outcome = await queue(item, 'finance_statement', fallback.job_type === 'document_extract' ? 'document_extract' : 'finance_transactions');
+        waiting.delete(item.id);
+        return outcome;
+      }
+      item.preview = preview;
+      // pf decides what is clean: every account confirmed, printed totals agree, no warning at all.
+      // An owner who just chose the accounts has approved those, so only the warnings can still hold it.
+      const nothingLeft = preview.clean === true || (approved && (preview.warnings || []).length === 0 && preview.verification?.passed === true);
+      if (preview.apply_ready === true && typeof preview.confirm === 'string' && nothingLeft) return apply(item);
+      waiting.set(item.id, item);
+      return { outcome: 'waiting', item: present(item) };
+    }
+
+    async function apply(item) {
+      await call(() => client.apply(item.preview.preview_id, item.preview.confirm));
+      waiting.delete(item.id);
+      return { outcome: 'imported' };
+    }
+
+    async function importStatement({ bytes, filename, title, accountIds }) {
+      if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_BYTES) throw new Error('The statement is empty or larger than 20 MiB.');
+      const item = { id: `s${nextId}`, title, reference: null, hints: [], preview: null,
+        accountId: accountIds.length === 1 ? accountIds[0] : null };
+      nextId += 1;
+      // pf's parsers read PDFs. Anything else goes to its import queue for review.
+      const purpose = looksLikePdf(bytes) ? 'finance_statement' : 'finance_import';
+      item.reference = await call(() => client.upload(bytes, filename, purpose));
+      return purpose === 'finance_import' ? queue(item, purpose, 'finance_transactions') : settle(item);
+    }
+
+    /** The owner reviewed one statement: save the accounts they chose, then import it. */
+    async function approve(id, choices) {
+      const item = waiting.get(id);
+      if (!item) throw new Error('This statement is no longer waiting. Get missing statements again.');
+      const learned = new Set();
+      let changed = false;
+      for (const block of item.preview.accounts || []) {
+        if (CONFIRMED.includes(block.account?.method) && block.account?.status === 'matched') continue;
+        const accountId = choices[block.block] ?? block.account?.matched?.acct_id;
+        if (!Number.isSafeInteger(accountId) || accountId < 1) throw new Error('Choose a pf account for every account in this statement.');
+        if (block.number_key) {
+          await call(() => client.linkPrintedNumber(item.preview.preview_id, block.block, accountId));
+          learned.add(block.number_key);
+          changed = true;
+        } else if (!item.hints.some((hint) => hint.block === block.block && hint.account_id === accountId)) {
+          item.hints = [...item.hints.filter((hint) => hint.block !== block.block), { block: block.block, account_id: accountId }];
+          changed = true;
+        }
+      }
+      let result;
+      if (changed) result = await settle(item, true);
+      else if (item.preview.apply_ready === true && typeof item.preview.confirm === 'string') {
+        result = await apply(item).catch((error) => {
+          // pf's data moved on since the preview. Show the new one instead of approving it unseen.
+          if (!['stale_preview', 'preview_expired'].includes(error.code)) throw error;
+          return settle(item);
+        });
+      }
+      else throw new Error('pf can’t import this statement as it is. See its warnings.');
+
+      const others = [];
+      if (learned.size) {
+        // Older statements of the same account usually wait for the same answer.
+        for (const other of [...waiting.values()]) {
+          if (other === item || !(other.preview.accounts || []).some((block) => learned.has(block.number_key))) continue;
+          try {
+            others.push({ id: other.id, title: other.title, ...await settle(other) });
+          } catch (error) {
+            others.push({ id: other.id, title: other.title, outcome: 'failed', error: error.message || 'Import failed.' });
+          }
+        }
+      }
+      return { ...result, others };
+    }
+
+    return { importStatement, approve, clear: () => waiting.clear(), waiting: () => waiting.size };
+  }
+
+  function start() {
+    const { browser } = root;
+    const client = FSD.pfClient.createPfClient();
+    const imports = createPfImports(client);
+    const OPTIONS_URL = browser.runtime.getURL('options.html');
+    const access = () => browser.permissions.contains({ origins: [`${FSD.pfClient.ORIGIN}/*`] });
+    const reply = (operation) => Promise.resolve().then(operation).then((/** @type {any} */ result) => ({ ok: true, ...result }))
+      .catch((error) => ({ ok: false, error: error.message || 'pf request failed.', signIn: error.code === 'pf_sign_in' }));
+    const ids = (value) => (Array.isArray(value) ? value.filter((id) => Number.isSafeInteger(id) && id > 0) : []);
+
+    function disconnect() {
+      client.disconnect();
+      imports.clear();
+    }
+
+    async function connect() {
+      if (!await access()) return { needsAccess: true, connected: false };
+      await client.connect();
+      return { connected: true };
+    }
+
+    browser.runtime.onMessage.addListener((message, sender) => {
+      if (!message || typeof message.action !== 'string' || !message.action.startsWith('pf')) return undefined;
+      const settings = sender?.url === OPTIONS_URL && !sender.tab?.incognito;
+      const site = siteOf(sender);
+      if (!settings && !site) return undefined;
+      if (message.action === 'pfStatus') return reply(async () => ({ connected: client.connected() }));
+      if (message.action === 'pfConnect') return reply(connect);
+      if (message.action === 'pfDisconnect' && settings) return reply(async () => { disconnect(); });
+      if (!site) return undefined;
+      if (message.action === 'pfOpenSettings') return reply(async () => { await browser.runtime.openOptionsPage(); });
+      if (message.action === 'pfAccounts') return reply(async () => ({ accounts: await client.accounts() }));
+      if (message.action === 'pfCompare') {
+        return reply(async () => ({ result: await withinLimits(() => client.compare({
+          site, accounts: message.accounts, documents: message.documents })) }));
+      }
+      if (message.action === 'pfLinkSiteAccount') {
+        return reply(async () => { await withinLimits(() => client.linkSiteAccount(site, message.siteAccount, message.accountId)); });
+      }
+      if (message.action === 'pfImportStatement') {
+        return reply(async () => {
+          const filename = String(message.filename || '').split('/').pop();
+          if (!/^[^/\\\x00-\x1f]{1,200}$/.test(filename)) throw new Error('The statement has no usable file name.');
+          let bytes = message.data instanceof Uint8Array ? message.data : new Uint8Array(message.data || []);
+          if (typeof message.url === 'string') {
+            // Only Coinbase's report storage needs this; the page can't read that host.
+            if (site !== 'coinbase' || new URL(message.url).origin !== FSD.amz.reportsOrigin) throw new Error('The statement is on an unexpected host.');
+            const response = await root.fetch(message.url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
+            if (!response.ok) throw new Error(`The statement could not be read (HTTP ${response.status}).`);
+            bytes = new Uint8Array(await response.arrayBuffer());
+          }
+          return imports.importStatement({ bytes, filename, title: String(message.title || filename), accountIds: ids(message.accountIds) });
+        });
+      }
+      if (message.action === 'pfApprove') {
+        return reply(() => imports.approve(String(message.id), message.choices && typeof message.choices === 'object' ? message.choices : {}));
+      }
+      return undefined;
+    });
+    browser.permissions.onRemoved?.addListener((removed) => {
+      if (removed.origins?.includes(`${FSD.pfClient.ORIGIN}/*`)) disconnect();
+    });
+  }
+
+  FSD.pfImports = { createPfImports, siteOf, looksLikePdf };
+  root.FinancialStatementDownloader = FSD;
+  if (root.browser?.runtime) start();
+})(globalThis);
