@@ -21,6 +21,7 @@ function loadBackground() {
     },
     storage: {
       local: {
+        async get(keys) { return Object.fromEntries([keys].flat().filter((key) => key in captured.stored).map((key) => [key, captured.stored[key]])); },
         async set(values) { Object.assign(captured.stored, values); },
       },
     },
@@ -41,6 +42,10 @@ function loadBackground() {
     },
   };
   delete require.cache[backgroundPath];
+  for (const file of ['../core/runtime.js', '../core/download-inventory.js']) {
+    delete require.cache[require.resolve(file)];
+    require(file);
+  }
   require(backgroundPath);
   return captured;
 }
@@ -48,6 +53,7 @@ function loadBackground() {
 test.afterEach(() => {
   delete require.cache[backgroundPath];
   delete global.browser;
+  delete global.FinancialStatementDownloader;
 });
 
 test('captures Coinbase calibration into provider-scoped storage', async () => {
@@ -251,7 +257,8 @@ function downloadHarness(t) {
     ? [{ id: 1, state, filename, exists: true, fileSize: 5 }] : [];
   const revoke = t.mock.method(URL, 'revokeObjectURL');
   return {
-    start: () => captured.messages({ action: 'downloadData', data: [37, 80, 68, 70, 45], filename: 'sample.pdf' }),
+    stored: captured.stored,
+    start: (extra = {}) => captured.messages({ action: 'downloadData', data: [37, 80, 68, 70, 45], filename: 'sample.pdf', ...extra }),
     async change(next, path = filename) {
       state = next;
       filename = path;
@@ -282,12 +289,56 @@ for (const terminal of ['complete', 'interrupted', 'erased', 'missing', 'timeout
   });
 }
 
-test('a fast URL download can finish before the id arrives', async () => {
+test('a fast URL download can finish before the id arrives', async (t) => {
   const captured = loadBackground();
   global.browser.downloads.onErased = { addListener() {}, removeListener() {} };
   global.browser.downloads.onChanged.removeListener = () => {};
   global.browser.downloads.search = async ({ id }) => id === 1 ? [{ id, state: 'interrupted' }] : [];
-  const result = await captured.messages({ action: 'download', filename: 'sample.pdf', url: 'https://example.test/sample.pdf' });
+  t.mock.method(global, 'fetch', async () => new Response('%PDF-'));
+  const result = await captured.messages({ action: 'download', document: { provider: 'coinbase' },
+    filename: 'sample.pdf', url: global.FinancialStatementDownloader.amz.reportsOrigin + '/sample.pdf' },
+  { url: 'https://accounts.coinbase.com/statements/pro' });
   assert.equal(result.ok, false);
   assert.match(result.error, /interrupted/);
+});
+
+test('only completed bytes get a local manifest and exports omit private fields', async (t) => {
+  const h = downloadHarness(t);
+  const document = { provider: 'fidelity', id: 'private-id', scope: 'private-account',
+    date: '2026-01-01', rawType: 'private-type', category: 'STMT', token: 'private-token' };
+  const filename = 'private-folder/sample.pdf';
+  const save = async (state) => {
+    await h.change(state, '/Downloads/' + filename);
+    return h.start({ document, filename });
+  };
+  assert.equal((await save('interrupted')).ok, false);
+  assert.deepEqual(h.stored, {});
+  assert.equal((await save('complete')).ok, true);
+  const entry = h.stored['fsd:fidelity:manifest'].entries[0];
+  assert.equal(entry.id, document.id);
+  assert.equal(entry.path, filename);
+  assert.equal(entry.byteLength, 5);
+  assert.equal(entry.sha256, require('node:crypto').createHash('sha256').update('%PDF-').digest('hex'));
+  assert.equal(entry.downloadId, 1);
+  assert.equal(entry.rawType, document.rawType);
+  assert.ok(!JSON.stringify(entry).includes('private-token'));
+  const inventory = await global.FinancialStatementDownloader.inventory.exportManifest();
+  assert.equal(inventory.schema, 'fsd.downloads.v1');
+  assert.equal(inventory.entries.length, 1);
+  assert.equal(inventory.entries[0].sha256, entry.sha256);
+  assert.doesNotMatch(JSON.stringify(inventory), /private-/);
+});
+
+test('inventory serializes concurrent writes, replaces a retry and preserves unknown versions', async () => {
+  const { stored } = loadBackground();
+  const inventory = global.FinancialStatementDownloader.inventory;
+  const save = (id, n) => inventory.record({ provider: 'etrade', id, scope: 'sample' }, 'sample.pdf',
+    new Uint8Array([n]), { id: n });
+  await Promise.all([save('a', 1), save('b', 2)]);
+  await save('a', 3);
+  const records = await inventory.read('etrade');
+  assert.deepEqual(records.map((entry) => entry.downloadId), [2, 3]);
+  stored['fsd:etrade:manifest'] = { schema: 'future' };
+  await assert.rejects(save('a', 4), /Unsupported/);
+  assert.equal(stored['fsd:etrade:manifest'].schema, 'future');
 });

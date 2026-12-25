@@ -186,23 +186,56 @@ function waitForDownload(id) {
   });
 }
 
-async function saveDownload(message) {
-  const { filename } = message;
-  if (!filename) throw new Error('download requires a filename');
-  let objectUrl;
-  if (message.action === 'downloadData') {
-    const bytes = new Uint8Array(message.data || []);
-    if (!bytes.length) throw new Error('downloadData received no bytes');
-    objectUrl = URL.createObjectURL(new Blob([bytes], { type: message.contentType || 'application/octet-stream' }));
+// Read the provider response once. Hash and save the same buffer instead
+// of making a second request that may return different bytes.
+async function reportBytes(message, sender) {
+  const url = new URL(message.url);
+  const page = new URL(sender.url);
+  const coinbase = message.document.provider === 'coinbase' && page.origin === 'https://accounts.coinbase.com'
+    && url.origin === globalThis.FinancialStatementDownloader.amz.reportsOrigin;
+  const wealthfront = message.document.provider === 'wealthfront' && page.origin === 'https://www.wealthfront.com'
+    && url.origin === page.origin && url.pathname.startsWith('/documents/');
+  if (!coinbase && !wealthfront) throw new Error('Unexpected document host.');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 120000);
+  try {
+    const response = await fetch(url, {
+      credentials: coinbase ? 'omit' : 'include', referrerPolicy: 'no-referrer',
+      redirect: 'error', signal: controller.signal,
+    });
+    if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
+      throw new Error('Check the sign-in and try again.');
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (/\.pdf$/i.test(message.filename) && new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') {
+      throw new Error('Expected a PDF. Check the sign-in and try again.');
+    }
+    return bytes;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function saveDownload(message, sender) {
+  const { filename, document } = message;
+  if (!filename) throw new Error('download requires a filename');
+  const bytes = message.action === 'downloadData'
+    ? new Uint8Array(message.data || [])
+    : await reportBytes(message, sender);
+  if (!bytes.length) throw new Error('download received no bytes');
+  const objectUrl = URL.createObjectURL(new Blob([bytes], { type: message.contentType || 'application/octet-stream' }));
   try {
     const downloadId = await browser.downloads.download({
-      url: objectUrl || message.url, filename, conflictAction: 'uniquify', saveAs: false,
+      url: objectUrl, filename, conflictAction: 'uniquify', saveAs: false,
     });
-    await waitForDownload(downloadId);
+    const item = await waitForDownload(downloadId);
+    if (document) {
+      if (item.fileSize >= 0 && item.fileSize !== bytes.length) throw new Error('Downloaded size changed.');
+      await globalThis.FinancialStatementDownloader.inventory.record(document, filename, bytes, item);
+    }
     return { ok: true, downloadId };
   } finally {
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -212,7 +245,18 @@ browser.runtime.onMessage.addListener((message, sender = {}) => {
   }
 
   if (message.action === 'download' || message.action === 'downloadData') {
-    return saveDownload(message).catch((error) => ({ ok: false, error: String(error) }));
+    return saveDownload(message, sender).catch((error) => ({
+      ok: false, error: String(error), blocked: message.action === 'download',
+    }));
+  }
+
+  if (message.action === 'exportDownloadInventory' && sender.url === browser.runtime.getURL('options.html')) {
+    return globalThis.FinancialStatementDownloader.inventory.exportManifest()
+      .then((inventory) => saveDownload({
+        action: 'downloadData', data: new TextEncoder().encode(JSON.stringify(inventory, null, 2)),
+        filename: 'Downloads-inventory.json', contentType: 'application/json',
+      }, sender))
+      .catch((error) => ({ ok: false, error: String(error) }));
   }
 
   if (message.action === 'checkDownloaded') {

@@ -130,7 +130,8 @@ test('batch skips provider-completed and Firefox-history documents and downloads
   assert.deepEqual(downloadedByProvider, ['new']);
   assert.deepEqual(
     plain(fake.messages.filter((message) => message.action === 'download')),
-    [{ action: 'download', url: 'https://example.test/new', filename: 'Fidelity/new.pdf' }],
+    [{ action: 'download', url: 'https://example.test/new', filename: 'Fidelity/new.pdf',
+      document: { provider: 'fidelity', id: 'new', category: 'statements', date: null, rawType: 'statements', scope: 'fidelity' } }],
   );
   assert.equal(await storage.isDone('new'), true);
   const skipped = events.filter((event) => event.type === 'document-skipped');

@@ -16,6 +16,7 @@
       "core/shippo-session.js",
       "core/capture-background.js",
       "core/import-background.js",
+      "core/download-inventory.js",
       "background.js"
     ],
     "persistent": true

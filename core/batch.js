@@ -205,39 +205,30 @@
       }
     }
 
+    // Only stable descriptors cross the boundary. Never copy provider
+    // metadata wholesale: it can include signed URLs or an entire receipt.
+    function descriptor(document) {
+      const m = document.metadata || {};
+      return {
+        provider: provider.id, id: document.id, category: document.category, date: document.date || null,
+        rawType: m.rawType || m.claimType || m.reportType || m.docType || m.kind || document.category,
+        scope: m.acctNum || m.householdNum || m.accountId || m.keyAccountNo || m.plan || m.profileId
+          || (provider.id === 'meritain' ? document.id.split(':').slice(0, 3).join(':') : document.account) || provider.id,
+      };
+    }
+
     async function finishDownload(document, outcome) {
-      if (outcome && outcome.downloaded === true) {
-        return outcome;
-      }
-
-      // Providers whose API returns document bytes instead of a fetchable URL
-      // hand the payload to the background script, which owns the blob.
-      if (outcome && outcome.data) {
-        const dataResult = await root.browser.runtime.sendMessage({
-          action: 'downloadData',
-          data: outcome.data,
-          contentType: outcome.contentType,
-          filename: outcome.filename || document.filename,
-        });
-        if (!dataResult || dataResult.ok !== true) {
-          throw new Error(dataResult && dataResult.error ? dataResult.error : 'background download failed');
-        }
-        return dataResult;
-      }
-
-      const url = typeof outcome === 'string' ? outcome : outcome && outcome.url;
-      if (typeof url !== 'string' || url.trim() === '') {
-        throw new Error('provider download outcome must contain a URL, bytes, or { downloaded: true }');
-      }
+      if (outcome?.downloaded === true) return;
+      const url = typeof outcome === 'string' ? outcome : outcome?.url;
+      if (!outcome?.data && !url) throw new Error('Provider returned no download.');
       const result = await root.browser.runtime.sendMessage({
-        action: 'download',
-        url,
-        filename: (outcome && outcome.filename) || document.filename,
+        document: descriptor(document), filename: outcome.filename || document.filename,
+        ...(outcome.data ? { action: 'downloadData', data: outcome.data, contentType: outcome.contentType }
+          : { action: 'download', url }),
       });
-      if (!result || result.ok !== true) {
-        throw new Error(result && result.error ? result.error : 'background download failed');
+      if (result?.ok !== true) {
+        throw Object.assign(new Error(result?.error || 'background download failed'), { blocked: result?.blocked });
       }
-      return result;
     }
 
     async function downloadWithRetries(document, progress) {
