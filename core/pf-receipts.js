@@ -6,9 +6,9 @@
   const BATCH = 10;
   const MAX_COMPARED = 500;
 
-  /** One receipt as the file pf stores, which is also what Download saves. */
+  /** One receipt as a file, byte for byte what pf is sent. */
   function receiptFile(receipt, filename) {
-    return { data: new TextEncoder().encode(JSON.stringify(receipt)), contentType: 'application/json', filename };
+    return { data: new TextEncoder().encode(JSON.stringify(receipt, null, 2)), contentType: 'application/json', filename };
   }
 
   /** The receipts pf doesn't have. One it could only read in part is fetched again. */

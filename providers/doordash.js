@@ -86,10 +86,9 @@
 
   /** The object that follows `"key":` in the page's data, read without parsing the rest. */
   function objectAfter(text, key) {
-    const marker = `"${key}":{`;
-    const start = text.indexOf(marker);
+    const start = text.search(new RegExp(`"${key}":\\[?\\{`));
     if (start < 0) return null;
-    const from = start + marker.length - 1;
+    const from = text.indexOf('{', start);
     let depth = 0;
     let quoted = false;
     for (let index = from; index < text.length; index += 1) {
@@ -126,7 +125,7 @@
       const amount = wholeCents(line?.finalMoney?.unitAmount);
       const label = clean(line?.label, 300);
       if (amount === null || !label) {
-        warnings.push('A charge could not be read.');
+        warnings.push('unparsed_charges');
         continue;
       }
       // The sign is only in the printed amount.
@@ -134,8 +133,8 @@
       if (line.chargeId === 'TOTAL') total = signed;
       else charges.push({ label, amount_cents: signed });
     }
-    if (total === null) warnings.push('The total was not printed.');
-    else if (charges.reduce((sum, charge) => sum + charge.amount_cents, 0) !== total) warnings.push('The charges do not add up to the total.');
+    if (total === null) warnings.push('order_total_missing');
+    else if (charges.reduce((sum, charge) => sum + charge.amount_cents, 0) !== total) warnings.push('charges_total_mismatch');
     return { charges, total };
   }
 
@@ -145,7 +144,7 @@
       for (const line of cart?.orderItemsList || []) {
         const title = clean(line?.item?.name, 2000);
         if (!title) {
-          warnings.push('An item could not be read.');
+          warnings.push('unparsed_items');
           continue;
         }
         const quantity = Number.isFinite(line.quantity) && line.quantity > 0 ? line.quantity : null;
@@ -159,8 +158,7 @@
         });
       }
     }
-    if (!items.length) warnings.push('No items were listed.');
-    if (items.length > MAX_ITEMS) warnings.push(`Only the first ${MAX_ITEMS} items were kept.`);
+    if (!items.length || items.length > MAX_ITEMS) warnings.push('unparsed_items');
     return items.slice(0, MAX_ITEMS);
   }
 
@@ -188,7 +186,7 @@
     const { charges, total } = readCharges(receipt, warnings);
     const items = readItems(receipt, warnings);
     const orderDate = localDate(order.submittedAt || order.createdAt, plain(objectAfter(text, 'merchantDetails')?.timezone));
-    if (!orderDate) warnings.push('The order date could not be read.');
+    if (!orderDate) warnings.push('order_date_missing');
     return {
       schema: 'doordash.receipt.v1', marketplace: 'doordash.com', currency: 'USD',
       order_id: order.orderUuid.replaceAll('-', ''), source_url: `${ORIGIN}/orders/${order.orderUuid}`,
@@ -198,15 +196,63 @@
     };
   }
 
-  async function fetchReceipt(order, controller) {
-    stopIfAsked(controller);
+  async function fetchPage(orderUuid) {
     // The site's own request for an order it opens from the list.
-    const response = await root.fetch(`${ORIGIN}/orders/${order.orderUuid}`, { credentials: 'include', headers: { Accept: '*/*', RSC: '1' } });
+    const response = await root.fetch(`${ORIGIN}/orders/${orderUuid}`, { credentials: 'include', headers: { Accept: '*/*', RSC: '1' } });
     if (!response.ok) throw refusal(response, 'an order');
-    if (response.url && !new URL(response.url).pathname.endsWith(`/orders/${order.orderUuid}`)) {
+    if (response.url && !new URL(response.url).pathname.endsWith(`/orders/${orderUuid}`)) {
       throw Object.assign(new Error('Sign in to DoorDash again.'), { sessionExpired: true });
     }
-    return toReceipt(order, await response.text());
+    return response.text();
+  }
+
+  async function fetchReceipt(order, controller) {
+    stopIfAsked(controller);
+    return toReceipt(order, await fetchPage(order.orderUuid));
+  }
+
+  /** The order as its own page describes it, or null until it is delivered, picked up or cancelled. */
+  function orderFromPage(orderUuid, text) {
+    const details = objectAfter(text, 'orderDetails');
+    const placed = objectAfter(text, 'getConsumerOrdersPostCheckout');
+    if (details?.orderUuid !== orderUuid || placed?.orderUuid !== orderUuid) throw new Error('DoorDash’s order page described another order.');
+    const status = String(plain(details.orderStatus));
+    const cancelled = /cancel/i.test(status);
+    if (!cancelled && status !== 'order_completed') return null;
+    const submittedAt = String(placed.submittedAt).replace(/^\$D/, '');
+    return { orderUuid, submittedAt, createdAt: null, fulfilledAt: cancelled ? null : submittedAt, cancelledAt: cancelled ? submittedAt : null, store: null };
+  }
+
+  async function message(action, extra = {}) {
+    const result = await root.browser.runtime.sendMessage({ action, ...extra });
+    if (!result?.ok) throw new Error(result?.error || 'The extension background is unavailable.');
+    return result;
+  }
+
+  const openOrder = () => app.doordash.orderOf(root.location?.href);
+  let observed = null;
+
+  /**
+   * Saves the receipt of the order the person has open. DoorDash draws it from data the page doesn't
+   * keep, so this repeats the page's own request, once each time an order is opened. It never retries.
+   */
+  async function observeOpenOrder() {
+    const orderUuid = openOrder();
+    if (observed === orderUuid) return;
+    observed = orderUuid;
+    if (!orderUuid || root.browser.extension?.inIncognitoContext) return;
+    const policy = await message('doordashCapturePolicy');
+    if (!policy.enabled || policy.saved || openOrder() !== orderUuid) return;
+    let receipt = null;
+    try {
+      const text = await fetchPage(orderUuid);
+      const order = orderFromPage(orderUuid, text);
+      if (order) receipt = toReceipt(order, text);
+    } catch (error) {
+      if (openOrder() === orderUuid) await message('doordashPageStatus', { state: 'unreadable' });
+      return;
+    }
+    if (receipt && openOrder() === orderUuid) await message('captureDoorDashReceipt', { receipt });
   }
 
   /** An order still on its way has no final receipt yet. */
@@ -230,6 +276,9 @@
   const provider = {
     id: PROVIDER_ID,
     label: 'DoorDash',
+    // An open order saves itself, so it gets no button. The order list does.
+    passive: () => Boolean(openOrder()),
+    observePage: observeOpenOrder,
     isSupportedPage() {
       return Boolean(root.location) && root.location.origin === ORIGIN && /^\/orders(?:\/|$)/.test(root.location.pathname);
     },
@@ -255,7 +304,7 @@
       fetch: (order, report, controller) => fetchReceipt(order, controller),
       delayMs: DELAY_MS,
     },
-    helpers: { localDate, objectAfter, toReceipt, listOrders },
+    helpers: { localDate, objectAfter, orderFromPage, toReceipt, listOrders, observeOpenOrder },
   };
 
   app.providers[PROVIDER_ID] = provider;

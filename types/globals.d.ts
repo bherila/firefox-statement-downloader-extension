@@ -22,7 +22,8 @@ interface FsdProvider {
   statementImport?: FsdStatementImport;
   /** Set by providers whose receipts pf can be asked about and sent. */
   receiptImport?: FsdReceiptImport;
-  passive?: boolean;
+  /** Saves what the person opens and mounts nothing. A function when that depends on the page. */
+  passive?: boolean | (() => boolean);
   matches?(url: string): boolean;
   requiresDateRange?: boolean;
   docTypes?: Array<{ code: string; label: string }>;

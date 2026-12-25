@@ -61,8 +61,28 @@
         return result;
       });
     }
+    if (message.action === 'captureDoorDashReceipt' && sender?.tab && !sender.tab.incognito && sender.frameId === 0
+      && String(sender.url).startsWith(`${FSD.doordash.origin}/`)) {
+      return safely(async () => {
+        // The tab's address, since DoorDash opens an order without loading a new page.
+        const open = FSD.doordash.orderOf(sender.tab.url);
+        if (!open || message.receipt?.schema !== FSD.doordash.receiptSchema || message.receipt.order_id !== open.replaceAll('-', '')) {
+          throw new Error('Receipt does not match the open order.');
+        }
+        let result;
+        try {
+          result = await store.capture(message.receipt);
+        } catch (error) {
+          await surface?.failed(sender, message.receipt.order_id, error).catch(() => {});
+          throw error;
+        }
+        await surface?.saved(sender, result, message.receipt, 'receipt').catch(() => {});
+        void sync();
+        return result;
+      });
+    }
     if (message.action === 'listAmzReceipts' && isAmz(sender)) {
-      return safely(async () => ({ receipts: (await store.snapshot()).records.filter((record) => record.kind === 'receipt' && record.data).map(({ id, data }) => ({ id, data })) }));
+      return safely(async () => ({ receipts: (await store.snapshot()).records.filter((record) => record.kind === 'receipt' && record.data && record.data.marketplace !== FSD.doordash.marketplace).map(({ id, data }) => ({ id, data })) }));
     }
     if (message.action === 'captureAmzGiftCardSnapshot' && isAmz(sender) && isGiftCardPage(sender.url)) {
       return safely(async () => {

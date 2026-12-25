@@ -9,10 +9,12 @@ const vm = require('node:vm');
 const UUID = '00000000-0000-4000-8000-000000000001';
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function harness(respond = () => ({})) {
+function harness(respond = () => ({}), answer = () => ({})) {
   const requests = [];
-  const scope = vm.createContext({ URL, TextEncoder, Intl, Date, setTimeout, clearTimeout,
-    location: { origin: 'https://www.doordash.com', pathname: '/orders' }, document: { cookie: 'other=1; csrf_token=synthetic-token' },
+  const messages = [];
+  const browser = { runtime: { async sendMessage(message) { messages.push(message); return { ok: true, ...answer(message) }; } } };
+  const scope = vm.createContext({ URL, TextEncoder, Intl, Date, setTimeout, clearTimeout, browser,
+    location: { origin: 'https://www.doordash.com', pathname: '/orders', href: 'https://www.doordash.com/orders' }, document: { cookie: 'other=1; csrf_token=synthetic-token' },
     async fetch(url, init) {
       requests.push({ url, ...init });
       return { ok: true, status: 200, url, ...await respond(url, init, requests.length) };
@@ -22,7 +24,7 @@ function harness(respond = () => ({})) {
   }
   const FSD = scope.FinancialStatementDownloader;
   FSD.sleep = async () => {};
-  return { FSD, provider: FSD.providers.doordash, requests, scope };
+  return { FSD, provider: FSD.providers.doordash, requests, scope, messages };
 }
 
 const order = (overrides = {}) => ({ orderUuid: UUID, submittedAt: '2025-03-02T03:30:00Z', createdAt: '2025-03-02T03:30:00Z',
@@ -63,10 +65,10 @@ test('the order date is the day at the store, not in UTC or at the saved address
 test('a receipt that does not add up, or has no total, is marked instead of passed as complete', () => {
   const { provider } = harness();
   const wrong = provider.helpers.toReceipt(order(), page(receipt({ lineItems: [line('SUBTOTAL', 'Subtotal', 2500), line('TOTAL', 'Total', 2400)] })));
-  assert.ok(plain(wrong.warnings).some((warning) => /add up/.test(warning)));
+  assert.deepEqual(plain(wrong.warnings), ['charges_total_mismatch']);
   const missing = provider.helpers.toReceipt(order(), page(receipt({ lineItems: [line('SUBTOTAL', 'Subtotal', 2500)] })));
   assert.equal(missing.total_cents, null);
-  assert.ok(plain(missing.warnings).some((warning) => /total was not printed/.test(warning)));
+  assert.deepEqual(plain(missing.warnings), ['order_total_missing']);
 });
 
 test('items sold by weight have no invented line total', () => {
@@ -116,4 +118,70 @@ test('works only on the orders pages, and file names have no path characters', a
   assert.equal(provider.isSupportedPage(), false);
   const [document] = await provider.discoverDocuments({}, () => {}, null);
   assert.match(document.filename, /^DoorDash\/2025\/[^/\\:"]+ 00000000\.json$/);
+});
+
+const orderPage = (status = 'order_completed', uuid = UUID) => `3:{"getConsumerOrdersPostCheckout":[{"orderUuid":"${uuid}","submittedAt":"2025-03-02T03:30:00Z"}],"orderDetails":{"orderUuid":"${uuid}","orderStatus":"${status}"}}\n${page()}`;
+const opened = (text = orderPage(), answer = ({ action }) => (action === 'doordashCapturePolicy' ? { enabled: true, saved: false } : {})) => {
+  const view = harness(() => ({ async text() { return text; } }), answer);
+  view.scope.location.href = `https://www.doordash.com/orders/${UUID}`;
+  view.actions = () => view.messages.map(({ action }) => action);
+  return view;
+};
+
+test('an opened order is read once and saved, and is the same receipt the list would give', async () => {
+  const view = opened();
+  await view.provider.observePage();
+  await view.provider.observePage();
+  assert.equal(view.requests.length, 1);
+  assert.deepEqual(view.actions(), ['doordashCapturePolicy', 'captureDoorDashReceipt']);
+  assert.deepEqual(plain(view.messages[1].receipt), plain(view.provider.helpers.toReceipt(order(), page())));
+  assert.equal(view.provider.passive(), true);
+  // Going back to the list and opening it again is a new visit.
+  view.scope.location.href = 'https://www.doordash.com/orders';
+  await view.provider.observePage();
+  assert.equal(view.provider.passive(), false);
+  view.scope.location.href = `https://www.doordash.com/orders/${UUID}`;
+  await view.provider.observePage();
+  assert.equal(view.requests.length, 2);
+});
+
+test('nothing is requested for an order already saved, in a private window, or on another page', async () => {
+  const saved = opened(orderPage(), () => ({ enabled: true, saved: true }));
+  await saved.provider.observePage();
+  const off = opened(orderPage(), () => ({ enabled: false }));
+  await off.provider.observePage();
+  const incognito = opened();
+  incognito.scope.browser.extension = { inIncognitoContext: true };
+  await incognito.provider.observePage();
+  const list = opened();
+  list.scope.location.href = 'https://www.doordash.com/orders';
+  await list.provider.observePage();
+  for (const view of [saved, off, incognito, list]) assert.equal(view.requests.length, 0);
+});
+
+test('an order on its way is left alone, and a cancelled one is saved as cancelled', async () => {
+  const active = opened(orderPage('order_in_progress'));
+  await active.provider.observePage();
+  assert.deepEqual(active.actions(), ['doordashCapturePolicy']);
+  const cancelled = opened(orderPage('order_cancelled'));
+  await cancelled.provider.observePage();
+  assert.equal(cancelled.messages[1].receipt.status_text, 'Cancelled');
+});
+
+test('an unreadable order, or one that is not the open one, is reported once and not asked for again', async () => {
+  for (const text of ['{}', orderPage('order_completed', UUID.replace(/1$/, '2'))]) {
+    const view = opened(text);
+    await view.provider.observePage();
+    await view.provider.observePage();
+    assert.deepEqual(view.actions(), ['doordashCapturePolicy', 'doordashPageStatus']);
+    assert.equal(view.requests.length, 1);
+  }
+});
+
+test('leaving the order before it is read saves nothing', async () => {
+  const view = opened();
+  const { fetch } = view.scope;
+  view.scope.fetch = async (...input) => { view.scope.location.href = 'https://www.doordash.com/orders'; return fetch(...input); };
+  await view.provider.observePage();
+  assert.deepEqual(view.actions(), ['doordashCapturePolicy']);
 });

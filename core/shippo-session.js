@@ -4,7 +4,6 @@
   const FSD = root.FinancialStatementDownloader || {};
   const API = 'https://service.goshippo.com';
   const APP = 'https://apps.goshippo.com/';
-  const PAGE = /^https:\/\/apps\.goshippo\.com\/settings\/account\/billing(?:[/?#]|$)/;
   // The invoice reads the billing page makes, and nothing else.
   const READS = /^\/v1\/invoices\/(?:\?page=\d{1,4}&results=\d{1,3}|[a-f0-9]{16,64}(?:\/(?:items|adjustments)\?page=\d{1,4}&results=\d{1,3})?)$/;
 
@@ -47,7 +46,7 @@
     browser.webRequest.onBeforeSendHeaders.addListener((details) => { session.observe(details); }, { urls: [`${API}/*`] }, ['requestHeaders']);
     browser.tabs.onRemoved.addListener((tabId) => { session.forget(tabId); });
     browser.runtime.onMessage.addListener((message, sender) => {
-      if (message?.action !== 'shippoGet' || !sender?.tab || sender.tab.incognito || sender.frameId !== 0 || !PAGE.test(sender.url || '')) return undefined;
+      if (message?.action !== 'shippoGet' || !sender?.tab || sender.tab.incognito || sender.frameId !== 0 || !String(sender.url).startsWith(APP)) return undefined;
       return session.get(sender.tab.id, message.path).then((body) => ({ ok: true, body }))
         .catch((error) => ({ ok: false, error: error.message || 'The Shippo request failed.', status: error.status }));
     });

@@ -14,7 +14,7 @@ const expectedPermissions = [
   'https://accounts.coinbase.com/*', `${amz.reportsOrigin}/*`,
   'https://digitalservices.fidelity.com/*', 'https://dpservice.fidelity.com/*',
   'https://workplaceservices.fidelity.com/*', 'https://www.wealthfront.com/*',
-  'https://connect.meritain.com/*', 'https://ext-web.etrade.com/*', 'https://service.goshippo.com/*',
+  'https://connect.meritain.com/*', 'https://ext-web.etrade.com/*', 'https://www.doordash.com/*', 'https://service.goshippo.com/*',
   'https://pfifi.com/*', 'webRequest', 'downloads', 'storage', `${amz.origin}/*`, 'alarms', 'identity',
 ];
 

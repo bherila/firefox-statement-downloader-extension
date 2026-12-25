@@ -269,3 +269,34 @@ test('an unrelated successful save cannot clear global attention for another ord
   await surface.saved(sender(), { id: 'source-0', alreadySaved: false }, state.records[1].data, 'receipt');
   assert.equal(badges.get(1), '✓'); assert.equal(badges.get(2), '2'); assert.equal(badges.get(3), '✓');
 });
+
+const DOORDASH = '00000000-0000-4000-8000-000000000001';
+const doordashTab = { id: 5, incognito: false, url: `https://www.doordash.com/orders/${DOORDASH}` };
+const doordashRecord = (warnings = [], status = 'received') => record(0, { id: 'doordash', status, data: undefined,
+  summary: { orderId: DOORDASH.replaceAll('-', ''), marketplace: 'doordash.com', warnings } });
+
+test('a DoorDash order is followed by the tab’s address, and asked for only while no complete receipt is saved', async () => {
+  const policy = async (records, tab = doordashTab) => {
+    const view = harness(records);
+    return view.message({ action: 'doordashCapturePolicy' }, { url: 'https://www.doordash.com/home', frameId: 0, tab });
+  };
+  assert.deepEqual([(await policy([])).enabled, (await policy([])).saved], [true, false]);
+  assert.equal((await policy([doordashRecord()])).saved, true);
+  assert.equal((await policy([doordashRecord(['unparsed_items'])])).saved, false);
+  assert.equal((await policy([doordashRecord([], 'refused')])).saved, false);
+  assert.equal((await policy([doordashRecord()], { ...doordashTab, incognito: true })).enabled, false);
+  assert.equal(await policy([], { ...doordashTab, url: 'https://www.doordash.com/orders' }), undefined);
+});
+
+test('a saved DoorDash order shows on the toolbar, and an unreadable one says so', async () => {
+  const view = harness([doordashRecord([], 'local')]);
+  view.open.set(5, doordashTab);
+  const sender = { url: 'https://www.doordash.com/home', frameId: 0, tab: doordashTab };
+  await view.surface.saved(sender, { id: 'doordash' }, { order_id: DOORDASH.replaceAll('-', '') }, 'receipt');
+  assert.equal(view.badges.get(5), '✓');
+  const unread = harness();
+  unread.open.set(5, doordashTab);
+  await unread.message({ action: 'doordashPageStatus', state: 'unreadable' }, sender);
+  assert.equal(unread.badges.get(5), '?');
+  assert.equal((await unread.message({ action: 'popupSnapshot', tabId: 5 })).current.orderId, DOORDASH.replaceAll('-', ''));
+});

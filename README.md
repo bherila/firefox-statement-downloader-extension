@@ -12,7 +12,7 @@ your existing signed-in session.
 | Fidelity Investments | Statements, trade confirmations, account records, and tax forms | Supported |
 | Wealthfront | Statements, trade confirmations, and tax forms | Supported |
 | E*TRADE | Statements, trade confirmations, tax forms, and correspondence | Needs live verification |
-| DoorDash | One receipt per finished order: items, charges, credits used, and card payment | Needs live verification |
+| DoorDash | Saves each order's receipt when you open it; can also collect every finished order at once | Needs live verification |
 | Shippo | One receipt per paid invoice, with every label on it | Needs live verification |
 | Fidelity NetBenefits | Generated plan statements and transaction history | Untested against a live plan |
 | Meritain Health | Medical and Rx EOB PDFs | Supported |
@@ -104,6 +104,16 @@ The run stops at the first sign of a lapsed session, a refusal or a rate limit f
 after three failures in a row. Coinbase and NetBenefits make a statement for any period asked for, so
 only periods that continue pf's history are requested.
 
+## DoorDash receipts as you browse
+
+Open an order on DoorDash and its receipt is saved, like the order pages above: same toolbar mark, same
+queue, same one-time connection and Pause in settings. Nothing is sent until you connect. An order still on its way isn't
+saved; open it again once it is delivered. DoorDash draws an order from data the page doesn't keep, so the
+extension repeats that page's own request, once each time you open an order it hasn't saved yet. It never
+retries, and it never opens other orders by itself.
+
+For past orders, use **Get missing receipts** on the Orders page.
+
 ## Missing receipts
 
 On DoorDash's Orders page and Shippo's Billing page, **Get missing receipts** asks pf which of the
@@ -178,6 +188,9 @@ DoorDash's order list comes from the page's own GraphQL request, twenty at a tim
 nothing new. A receipt is part of the data the site sends for `/orders/<id>`, so one request gives its items,
 charges and payment. Amounts there are unsigned: a discount or credit is negative only in its printed
 text. The order date is the day at the store, taken from the store's own time zone.
+
+DoorDash and Shippo change pages without loading a new one, so the extension is present on all of their
+pages and acts only on the ones named here.
 
 Shippo's Billing page reads a REST API on another host with a token it keeps to itself. The background
 notes that token from the page's own requests, per tab and in memory only, and makes the invoice reads

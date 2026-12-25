@@ -117,7 +117,9 @@ test('a page can send only its own site’s receipts', async () => {
   const at = (url, extra = {}) => marketplaceOf({ tab: { id: 1 }, frameId: 0, url, ...extra });
   assert.equal(at('https://www.doordash.com/orders'), 'doordash.com');
   assert.equal(at('https://apps.goshippo.com/settings/account/billing?tab=1'), 'goshippo.com');
-  assert.equal(at('https://www.doordash.com/ordersx'), null);
+  // The sites change pages without loading a new one, so any of their pages can be the sender's address.
+  assert.equal(at('https://www.doordash.com/home'), 'doordash.com');
+  assert.equal(at('http://www.doordash.com/orders'), null);
   assert.equal(at('https://www.doordash.com.example.test/orders'), null);
   assert.equal(at('https://www.doordash.com/orders', { frameId: 1 }), null);
 });

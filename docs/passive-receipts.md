@@ -141,3 +141,15 @@ Confirmed source contents are dropped by default only after the complete acknowl
 Receipt orders hold at most 20 payload revisions per marketplace/order/pinned recipient. The newest held and newest complete source are protected. First replacement time starts a 7-day deadline; another partial cannot replace complete evidence or restart its deadline. After any successful connection, unsent revisions (including refused or suppressed partials) cannot be deleted by that schedule or cap. If all 20 are protected unsent, the next capture is refused visibly without changing the existing sources. Before any connection, the oldest eligible held source can be removed on schedule or at the cap. Thin sent records remain as deduplication history, outside held-payload limits. Gift-card observations have no receipt order identity, so per-order replacement rules are not inferred across activity pages.
 
 Settings groups by order and recipient, filters by attention/queue/sent/other account, searches merchant/order metadata, and paginates 50 groups. Export contains only held source payloads in the existing archive format. Forget sent history removes confirmed records/copies only; unsent evidence remains. Clear everything is an explicit local-only removal. Sources may be recaptured after forgetting, while server source hashes still prevent duplicate remote evidence.
+
+### DoorDash
+
+DoorDash orders use the same queue, retention, recipient pinning and toolbar. Three things differ:
+
+- **One request.** Item 1 above says never fetch. DoorDash renders an order from streamed data that isn't left in
+  the DOM, so the content script repeats the page's own `/orders/<id>` request. It does so once per opened order,
+  only when no complete receipt is saved here, and never again after a failure.
+- **Address.** The site moves between pages without loading a new one. The background takes the open
+  order from the tab's address, not from the sender's, which can be the first page loaded.
+- **Status.** A receipt is saved only when the page says `order_completed` or cancelled. The cancelled
+  value hasn't been seen in a recording; any status containing "cancel" counts.

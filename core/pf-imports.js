@@ -11,9 +11,10 @@
     { site: 'coinbase', page: /^https:\/\/accounts\.coinbase\.com\/statements\/pro/ },
     { site: 'netbenefits', page: /^https:\/\/workplaceservices\.fidelity\.com\/mybenefits\/savings2\// },
   ];
+  // Both sites change pages without loading a new one, so a sender's address can be an earlier page's.
   const RECEIPT_SITES = [
-    { marketplace: 'doordash.com', page: /^https:\/\/www\.doordash\.com\/orders(?:[/?#]|$)/ },
-    { marketplace: 'goshippo.com', page: /^https:\/\/apps\.goshippo\.com\/settings\/account\/billing(?:[/?#]|$)/ },
+    { marketplace: 'doordash.com', page: /^https:\/\/www\.doordash\.com\// },
+    { marketplace: 'goshippo.com', page: /^https:\/\/apps\.goshippo\.com\// },
   ];
   const MAX_RECEIPTS = 10;
   const MAX_RECEIPT_BYTES = 512 * 1024;
@@ -170,7 +171,8 @@
     if (!Array.isArray(receipts) || !receipts.length || receipts.length > MAX_RECEIPTS) throw new Error('Send between one and ten receipts.');
     const files = receipts.map((receipt) => {
       if (receipt?.marketplace !== marketplace || !/^[a-z0-9]{1,64}$/.test(String(receipt.order_id))) throw new Error('A receipt is from another site.');
-      const bytes = new TextEncoder().encode(JSON.stringify(receipt));
+      // The same bytes the browsing queue sends, so pf recognizes a receipt it already has.
+      const bytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2));
       if (bytes.length > MAX_RECEIPT_BYTES) throw new Error('A receipt is larger than pf accepts.');
       return { bytes, filename: `${marketplace.split('.')[0]}-${receipt.order_id}.json` };
     });

@@ -74,6 +74,10 @@ only final receipts, and `fetch()` returns one in the exact format pf validates 
 up. pf refuses unknown fields, so change both sides together. A DoorDash order's `status_text` must be
 exactly `Cancelled` when it was cancelled; pf relies on it.
 
+DoorDash orders also save themselves when opened (`observePage`), through the marketplace receipts' queue.
+Both routes must send identical bytes (`JSON.stringify(receipt, null, 2)`, same field order), or pf keeps two
+copies of one order. Opening an order may cost one request, never a retry.
+
 ## Things that are true here and cost time to rediscover
 
 **Prefer the site's own API to its DOM.** Both rewritten providers replaced DOM

@@ -1015,3 +1015,38 @@ test('legacy thin-summary migration cannot retain nested source figures or arbit
   assert.deepEqual(summary, { orderId: receipt().order_id, marketplace: null, layout: null, itemCount: 0, warnings: ['unrecognized_warning'] });
   assert.ok(!JSON.stringify(summary).includes('EXAMPLE PRIVATE'));
 });
+
+const DOORDASH_ORDER = '00000000-0000-4000-8000-000000000001';
+function doordashReceipt(changes = {}) {
+  return { schema: 'doordash.receipt.v1', marketplace: 'doordash.com', currency: 'USD', order_id: DOORDASH_ORDER.replaceAll('-', ''),
+    source_url: `https://www.doordash.com/orders/${DOORDASH_ORDER}`, store_name: 'Example Diner', order_date_text: '2025-03-01',
+    status_text: 'Completed', delivery_date_text: null,
+    items: [{ title: 'Soup', detail: 'Large', quantity: 2, quantity_unit: null, unit_price_cents: 1250, line_total_cents: 2500 }],
+    charges: [{ label: 'Subtotal', amount_cents: 2500 }, { label: 'DoorDash Credits', amount_cents: -1000 }],
+    payments: [{ method: 'Visa (Apple Pay)', last4: '0001', amount_cents: 1500 }], total_cents: 1500, warnings: [], ...changes };
+}
+
+test('an opened DoorDash order is queued as exactly the bytes Get missing receipts sends', async () => {
+  const { store, uploads } = harness();
+  await store.configure(true);
+  assert.equal((await store.capture(doordashReceipt())).alreadySaved, false);
+  assert.equal((await store.capture(doordashReceipt())).alreadySaved, true);
+  await store.flush();
+  assert.equal(uploads.length, 1);
+  assert.equal(new TextDecoder().decode(uploads[0].record.bytes), JSON.stringify(doordashReceipt(), null, 2));
+  assert.match(uploads[0].record.filename, /^doordash-[a-f0-9]{32}-/);
+  const { records } = await store.snapshot();
+  assert.equal(records[0].summary.orderId, doordashReceipt().order_id);
+  assert.equal(records[0].summary.marketplace, 'doordash.com');
+});
+
+test('a DoorDash receipt keeps only known fields and must describe its own order', async () => {
+  const { store, saved } = harness();
+  await store.capture({ ...doordashReceipt(), address: 'EXAMPLE ADDRESS', items: [{ ...doordashReceipt().items[0], note: 'EXAMPLE NOTE' }] });
+  assert.ok(!/EXAMPLE (ADDRESS|NOTE)/.test(JSON.stringify(saved)));
+  for (const changes of [{ order_id: '1'.repeat(32) }, { source_url: 'https://example.test/' }, { marketplace: amz.marketplace }, { status_text: 'EXAMPLE' },
+    { payments: [{ method: 'Visa', last4: '00001', amount_cents: 1 }] }, { charges: [{ label: 'Subtotal', amount_cents: 1.5 }] }, { order_date_text: 'March 1' }]) {
+    await assert.rejects(store.capture(doordashReceipt(changes)), /Invalid/);
+  }
+  assert.equal((await store.snapshot()).records.length, 1);
+});
