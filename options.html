@@ -35,6 +35,13 @@
       <button id="sync" type="button">Sync now</button>
       <span id="sync-wait"></span>
     </section>
+    <section aria-labelledby="pf-title">
+      <h2 id="pf-title">Missing statements</h2>
+      <p>Lets <strong>Get missing statements</strong>, on a supported institution’s documents page, ask pf which statements it doesn’t have and import them. pf asks you to approve this once each time Firefox starts: the access is kept in memory only.</p>
+      <p id="pf-connection" role="status" aria-live="polite">Not connected.</p>
+      <button id="pf-connect" type="button">Connect to pf</button>
+      <button id="pf-disconnect" type="button" hidden>Disconnect</button>
+    </section>
     <section aria-labelledby="receipts-title">
       <h2 id="receipts-title">Collected sources</h2>
       <p id="counts">Loading saved receipts…</p>

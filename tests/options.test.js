@@ -56,7 +56,7 @@ async function settingsPage(settings, response = async () => ({}), records = [])
     calls.push(message);
     if (message.action === 'importSnapshot') return { ok: true, settings, records, queue: {} };
     return { ok: true, ...await response(message) };
-  } }, permissions: { async request() { return true; } } };
+  } } };
   const scope = vm.createContext({ document, browser, TextEncoder, Uint8Array, Date });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../core/runtime.js'), 'utf8'), scope);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../core/import-status.js'), 'utf8'), scope);

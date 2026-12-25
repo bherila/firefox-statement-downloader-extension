@@ -338,7 +338,7 @@
     }
 
     notify(report, 'discovery-progress', 'Loading Fidelity accounts…');
-    const accountIndex = await loadAccountIndex(controller);
+    const accountIndex = options.accountIndex || await loadAccountIndex(controller);
 
     const selected = Array.isArray(options.docTypes) && options.docTypes.length
       ? options.docTypes
@@ -552,6 +552,29 @@
       || null;
   }
 
+  // Statements for pf: every one the site still keeps, with the accounts each
+  // covers. A householded statement names none, so it lists them all.
+  async function listStatements(report, controller) {
+    const accountIndex = await loadAccountIndex(controller);
+    const documents = await discoverDocuments({
+      startDate: isoYearsAgo(11), endDate: isoToday(), docTypes: ['STMT'], accountIndex,
+    }, report, controller);
+    const labels = new Map([...accountIndex.values()].map((account) => [account.acctNum, account.label]));
+    for (const document of documents) {
+      const number = document.metadata.acctNum;
+      // A closed account keeps its statements after it leaves the account list.
+      if (number && !labels.has(number)) labels.set(number, number);
+    }
+    return {
+      accounts: [...labels].map(([number, label]) => ({ ref: number, label, siteAccount: number, number })),
+      documents: documents.filter((document) => document.metadata.scope !== 'customer').map((document) => ({
+        document: normalizeDocument(PROVIDER_ID, document),
+        periodEnd: document.date,
+        accounts: document.metadata.acctNum ? [document.metadata.acctNum] : [...accountIndex.keys()],
+      })),
+    };
+  }
+
   /** @type {FsdProvider} */
   const provider = {
     id: PROVIDER_ID,
@@ -571,6 +594,7 @@
     docTypes: DOC_TYPES,
     discoverDocuments,
     downloadDocument,
+    statementImport: { list: listStatements },
   };
 
   provider.helpers = {

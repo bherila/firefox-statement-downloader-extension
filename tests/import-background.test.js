@@ -64,14 +64,13 @@ test('only the extension settings page may configure imports or enumerate the ou
   assert.equal(calls.filter(([kind]) => kind === 'configure').length, 1);
 });
 
-test('manifest includes passive provider, background dependencies, optional API access, and packaged settings', () => {
+test('manifest includes passive provider, background dependencies, API access, and packaged settings', () => {
   const manifest = require('../scripts/build.js').buildManifest();
   const scripts = manifest.background.scripts;
   assert.ok(scripts.indexOf('core/import-client.js') < scripts.indexOf('core/import-store.js'));
   assert.ok(scripts.indexOf('core/import-store.js') < scripts.indexOf('core/import-background.js'));
-  assert.ok(manifest.optional_permissions.includes('https://pfifi.com/*'));
+  assert.ok(manifest.permissions.includes('https://pfifi.com/*'));
   assert.ok(!manifest.permissions.includes('cookies'));
-  assert.ok(!manifest.permissions.includes('https://pfifi.com/*'));
   assert.equal(manifest.options_ui.page, 'options.html');
   assert.ok(manifest.content_scripts[0].js.includes('providers/amz.js'));
   const { assets } = require('../scripts/build.js');

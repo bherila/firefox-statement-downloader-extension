@@ -11,7 +11,7 @@
    a ledger account, transaction date, tax treatment, or reconciliation decision.
 3. Save revisions in the background, serialized across tabs. Hash only stable source bytes;
    observation time and upload status stay outside the hash. Exact repeats are no-ops.
-4. Make uploads opt-in in the extension's own settings, with optional destination permission.
+4. Make uploads opt-in in the extension's own settings, before anything is sent to the destination.
    Pin the recipient when connecting, keep source receipts during outages, serialize sync,
    and pause on authentication failure or account change. Rate limiting uses automatic
    backoff. A lost receipt acknowledgement is safe to retry because intake

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Financial Statement Downloader",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Bulk-downloads statements and related financial documents from supported institutions.",
   "background": {
     "scripts": [
@@ -11,6 +11,8 @@
       "core/import-client.js",
       "core/import-store.js",
       "core/import-status.js",
+      "core/pf-client.js",
+      "core/pf-imports.js",
       "core/capture-background.js",
       "core/import-background.js",
       "background.js"
@@ -26,11 +28,13 @@
     "https://www.wealthfront.com/*",
     "https://connect.meritain.com/*",
     "https://ext-web.etrade.com/*",
+    "https://pfifi.com/*",
     "webRequest",
     "downloads",
     "storage",
     "https://__AMZ_HOST__/*",
-    "alarms"
+    "alarms",
+    "identity"
   ],
   "content_scripts": [
     {
@@ -52,6 +56,8 @@
         "core/runtime.js",
         "core/storage.js",
         "core/batch.js",
+        "core/pf-sync.js",
+        "core/pf-panel.js",
         "core/ui.js",
         "providers/coinbase.js",
         "providers/fidelity.js",
@@ -72,9 +78,6 @@
       "strict_min_version": "78.0"
     }
   },
-  "optional_permissions": [
-    "https://pfifi.com/*"
-  ],
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true

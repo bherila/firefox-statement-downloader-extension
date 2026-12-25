@@ -15,7 +15,7 @@ const expectedPermissions = [
   'https://digitalservices.fidelity.com/*', 'https://dpservice.fidelity.com/*',
   'https://workplaceservices.fidelity.com/*', 'https://www.wealthfront.com/*',
   'https://connect.meritain.com/*', 'https://ext-web.etrade.com/*',
-  'webRequest', 'downloads', 'storage', `${amz.origin}/*`, 'alarms',
+  'https://pfifi.com/*', 'webRequest', 'downloads', 'storage', `${amz.origin}/*`, 'alarms', 'identity',
 ];
 
 test('manifest template expands exact narrow origins without widening permissions', () => {
@@ -24,7 +24,7 @@ test('manifest template expands exact narrow origins without widening permission
   assert.ok(template.includes('__REPORTS_STORAGE_HOST__'));
   const manifest = buildManifest();
   assert.deepEqual(manifest.permissions, expectedPermissions);
-  assert.deepEqual(manifest.optional_permissions, ['https://pfifi.com/*']);
+  assert.equal(manifest.optional_permissions, undefined);
   assert.deepEqual(manifest.content_scripts[0].matches.slice(6), [
     '/gp/css/order-history*', '/your-orders/*', '/fopo/order-details*',
     '/uff/your-account/order-details*', '/gc/balance*', '/gp/css/gc/balance*',

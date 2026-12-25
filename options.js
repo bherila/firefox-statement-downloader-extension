@@ -103,15 +103,28 @@
     await refresh().catch((error) => { query('#status').textContent = error.message; });
   }
   function connect(useNewAccount = false) {
-    // Request immediately in the user gesture, before asynchronous session I/O.
-    const permission = root.browser.permissions.request({ origins: ['https://pfifi.com/*'] });
     void run(async () => {
-      if (!await permission) throw new Error('Destination access was not granted. Sources remain local.');
       const result = await message('configureImports', { enabled: true, useNewAccount });
       if (result.requiresAccountChoice) return 'Review accounts before sending. Existing receipts stay with their original account.';
       return 'Connected. Saved receipts will send automatically.';
     });
   }
+  async function showPf() {
+    const { connected } = await message('pfStatus');
+    query('#pf-connection').textContent = connected ? 'Connected until Firefox closes. Go back to the documents page to get missing statements.' : 'Not connected.';
+    query('#pf-connect').hidden = connected;
+    query('#pf-disconnect').hidden = !connected;
+  }
+  query('#pf-connect').addEventListener('click', () => run(async () => {
+    await message('pfConnect');
+    await showPf();
+    return 'Connected to pf.';
+  }));
+  query('#pf-disconnect').addEventListener('click', () => run(async () => {
+    await message('pfDisconnect');
+    await showPf();
+    return 'Disconnected from pf.';
+  }));
   query('#connect').addEventListener('click', () => connect());
   query('#resume').addEventListener('click', () => connect());
   query('#allow-access').addEventListener('click', () => connect());
@@ -180,6 +193,7 @@
   });
   const update = () => refresh().catch((error) => { query('#status').textContent = error.message; });
   void update();
+  void showPf().catch(() => {});
   if (root.setInterval) root.setInterval(update, 1000);
   root.browser.runtime.onMessage?.addListener((event) => {
     if (event.event === 'importRateLimited') query('#status').textContent = `Rate limited; retrying automatically after ${new Date(event.retryAt).toLocaleTimeString()}. Pause imports to stop retrying.`;

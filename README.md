@@ -33,8 +33,8 @@ are skipped; changed orders become separate revisions. Missing or unparseable it
 marks a receipt as partial. A partial waits one minute before sending, giving the page time to finish loading. If a complete read arrives during that wait, the older partial is kept locally without being sent. Capture includes preloaded item tables, so Fresh's collapsed
 carousel does not restrict it to the initially visible products.
 
-In extension settings, **Connect to pfifi.com** requests optional
-access to `pfifi.com` and pins the currently signed-in account. The public browser-import
+In extension settings, **Connect to pfifi.com** turns on
+sending and pins the currently signed-in account; nothing is sent before that. The public browser-import
 API stores immutable receipt sources with their itemized data; receipt capture does not
 post ledger transactions or run AI. You can also select statement, payslip, utility-bill,
 and equity-award files to upload explicitly to the existing import queue for review.
@@ -70,6 +70,37 @@ use the same opt-in destination, recipient pinning, bounded batches, backoff, an
 controls. These are unreviewed source observations. Gift-card wallet balances, automatic
 receipt matching, split-funding reconciliation, and expiration tracking require future
 reviewed workflows. See [docs/amz-gift-cards.md](docs/amz-gift-cards.md).
+
+## Missing statements
+
+**Get missing statements**, at the top of the drawer, asks pfifi.com (pf) which of the statements this
+site offers it doesn't have, then gets and imports only those. pf decides from its own stored
+statements; Firefox's download history plays no part, and nothing is saved to the download folder.
+
+1. **Connect.** The first time in each Firefox session, the settings page opens. Choose **Connect to
+   pf** and approve the request on pfifi.com. The access is kept in memory only
+   and ends when Firefox closes. Only a public client id is stored.
+2. **Match accounts.** pf recognizes an account by its full number. Where a site shows only part of one,
+   or its own id, you choose the pf account once and pf remembers it.
+3. **Import.** Gaps in an account's history and statements newer than the last are fetched oldest
+   first, one at a time. A statement is imported without review only when pf calls it clean: every
+   account matched by full number or by an answer you gave, the printed totals agree, and there are
+   no warnings. Any other waits in the drawer with its warnings. One unmatched account holds the
+   whole file.
+4. **Older statements**, from before pf's history of an account starts, are offered separately.
+
+A statement pf has no parser for goes to its import queue, which may use the AI processing you
+configured there. NetBenefits statements always do: pf takes no web pages, so the statement's text is
+sent. Statements still waiting when you close the page stay missing, and are found again next time.
+
+| Institution | How pf reads its statements |
+| --- | --- |
+| Fidelity, E*TRADE, Wealthfront, Coinbase | pf's own parsers |
+| NetBenefits | Import queue, for review |
+
+The run stops at the first sign of a lapsed session, a refusal or a rate limit from the site, and
+after three failures in a row. Coinbase and NetBenefits make a statement for any period asked for, so
+only periods that continue pf's history are requested.
 
 Retail Fidelity, NetBenefits, and the credit card are three separate archives, not one.
 The retail document APIs return nothing for workplace or card accounts even though both
@@ -215,7 +246,9 @@ works and what to do if hooks are not firing.
 - Authenticated requests use the session you established directly with the institution.
 - Provider settings and completed-document IDs remain in Firefox extension-local storage.
 - Downloads go through Firefox's downloads API or the institution's own download control.
-- Host permissions are limited to the supported institutions and their known report hosts.
+- Host permissions are limited to the supported institutions, their known report hosts, and pfifi.com.
+  Nothing is sent to pfifi.com until you connect.
+- Documents pages never receive the pf access token or the code that approves an import.
 
 Financial sites change frequently. Review the document count and filenames reported by the
 drawer, use conservative delays, and verify downloaded files. This project is independent
