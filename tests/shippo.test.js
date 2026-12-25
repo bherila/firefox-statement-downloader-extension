@@ -125,3 +125,29 @@ test('only invoice reads are allowed, and a lapsed token is forgotten', async ()
   assert.equal((await get()).status, 401);
   assert.match((await get()).error, /Reload/);
 });
+
+test('invoice reads use the billing page defaults and paginate each collection independently', async () => {
+  const base = `/v1/invoices/${ID}1`;
+  const { asked, provider } = harness((path) => {
+    if (path === base) return invoice(1);
+    const lines = path.includes('/items');
+    const second = path.includes('page=2');
+    return listOf(lines ? [label(second ? 5.25 : 7.1)] : [], { count: lines ? 2 : 0, next: second ? null : 'more' });
+  });
+  const result = await provider.receiptImport.fetch(invoice(1), () => {}, null);
+  assert.equal(result.items.length, 2);
+  assert.deepEqual(asked, [base, base + '/items?results=200', base + '/items?page=2&results=200', base + '/adjustments', base + '/adjustments?page=2']);
+  const { observe, get } = session();
+  observe();
+  for (const path of asked) assert.equal((await get(path)).ok, true);
+  for (const suffix of ['/adjustments?results=200', '/items?results=200&extra=1', '/adjustments?page=2&results=200']) {
+    assert.match((await get(base + suffix)).error, /not allowed/);
+  }
+});
+
+test('bad requests stop the batch and identify which invoice read failed', async () => {
+  const { provider, asked } = harness((path) => path.includes('/items') ? { status: 400 } : invoice(1));
+  await assert.rejects(provider.receiptImport.fetch(invoice(1), () => {}, null),
+    (error) => error.blocked && error.status === 400 && /items/.test(error.message));
+  assert.equal(asked.length, 2);
+});
