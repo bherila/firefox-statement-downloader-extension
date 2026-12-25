@@ -33,8 +33,8 @@ are skipped; changed orders become separate revisions. Missing or unparseable it
 marks a receipt as partial. A partial waits one minute before sending, giving the page time to finish loading. If a complete read arrives during that wait, the older partial is kept locally without being sent. Capture includes preloaded item tables, so Fresh's collapsed
 carousel does not restrict it to the initially visible products.
 
-In extension settings, **Connect to pfifi.com** requests optional
-access to `pfifi.com` and pins the currently signed-in account. The public browser-import
+In extension settings, **Connect to pfifi.com** turns on
+sending and pins the currently signed-in account; nothing is sent before that. The public browser-import
 API stores immutable receipt sources with their itemized data; receipt capture does not
 post ledger transactions or run AI. You can also select statement, payslip, utility-bill,
 and equity-award files to upload explicitly to the existing import queue for review.
@@ -78,7 +78,7 @@ site offers it doesn't have, then gets and imports only those. pf decides from i
 statements; Firefox's download history plays no part, and nothing is saved to the download folder.
 
 1. **Connect.** The first time in each Firefox session, the settings page opens. Choose **Connect to
-   pf**, allow access to pfifi.com, and approve the request there. The access is kept in memory only
+   pf** and approve the request on pfifi.com. The access is kept in memory only
    and ends when Firefox closes. Only a public client id is stored.
 2. **Match accounts.** pf recognizes an account by its full number. Where a site shows only part of one,
    or its own id, you choose the pf account once and pf remembers it.
@@ -246,8 +246,8 @@ works and what to do if hooks are not firing.
 - Authenticated requests use the session you established directly with the institution.
 - Provider settings and completed-document IDs remain in Firefox extension-local storage.
 - Downloads go through Firefox's downloads API or the institution's own download control.
-- Host permissions are limited to the supported institutions and their known report hosts.
-  Access to pfifi.com is optional and asked for when you connect.
+- Host permissions are limited to the supported institutions, their known report hosts, and pfifi.com.
+  Nothing is sent to pfifi.com until you connect.
 - Documents pages never receive the pf access token or the code that approves an import.
 
 Financial sites change frequently. Review the document count and filenames reported by the

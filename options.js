@@ -103,10 +103,7 @@
     await refresh().catch((error) => { query('#status').textContent = error.message; });
   }
   function connect(useNewAccount = false) {
-    // Request immediately in the user gesture, before asynchronous session I/O.
-    const permission = root.browser.permissions.request({ origins: ['https://pfifi.com/*'] });
     void run(async () => {
-      if (!await permission) throw new Error('Destination access was not granted. Sources remain local.');
       const result = await message('configureImports', { enabled: true, useNewAccount });
       if (result.requiresAccountChoice) return 'Review accounts before sending. Existing receipts stay with their original account.';
       return 'Connected. Saved receipts will send automatically.';
@@ -118,16 +115,11 @@
     query('#pf-connect').hidden = connected;
     query('#pf-disconnect').hidden = !connected;
   }
-  query('#pf-connect').addEventListener('click', () => {
-    // Asked for inside the click, as Firefox requires.
-    const permission = root.browser.permissions.request({ origins: ['https://pfifi.com/*'] });
-    void run(async () => {
-      if (!await permission) throw new Error('Access to pfifi.com was not granted.');
-      await message('pfConnect');
-      await showPf();
-      return 'Connected to pf.';
-    });
-  });
+  query('#pf-connect').addEventListener('click', () => run(async () => {
+    await message('pfConnect');
+    await showPf();
+    return 'Connected to pf.';
+  }));
   query('#pf-disconnect').addEventListener('click', () => run(async () => {
     await message('pfDisconnect');
     await showPf();

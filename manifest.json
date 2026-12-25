@@ -28,6 +28,7 @@
     "https://www.wealthfront.com/*",
     "https://connect.meritain.com/*",
     "https://ext-web.etrade.com/*",
+    "https://pfifi.com/*",
     "webRequest",
     "downloads",
     "storage",
@@ -77,9 +78,6 @@
       "strict_min_version": "78.0"
     }
   },
-  "optional_permissions": [
-    "https://pfifi.com/*"
-  ],
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
