@@ -206,17 +206,46 @@
       return result;
     }
 
-    async function upload(bytes, filename, purpose) {
-      const digest = await sha256(bytes);
-      const ticket = (await post('/finance/uploads/tickets', { purpose, files: [{ filename, size_bytes: bytes.length, sha256: digest }] }))?.tickets?.[0];
-      const target = ticket?.upload?.url;
-      if (typeof ticket?.staged_reference !== 'string' || typeof target !== 'string' || new URL(target).origin !== ORIGIN) {
-        throw new Error('pf returned an unusable upload ticket.');
-      }
-      // The signed address is the credential here; the access token isn't sent.
+    /** One request for the tickets of up to ten files, each sent with `put`. */
+    async function tickets(files, purpose) {
+      const digests = await Promise.all(files.map(({ bytes }) => sha256(bytes)));
+      const issued = (await post('/finance/uploads/tickets', { purpose,
+        files: files.map(({ bytes, filename }, index) => ({ filename, size_bytes: bytes.length, sha256: digests[index] })) }))?.tickets;
+      return files.map(({ bytes }, index) => {
+        const reference = issued?.[index]?.staged_reference;
+        const target = issued?.[index]?.upload?.url;
+        if (typeof reference !== 'string' || typeof target !== 'string' || new URL(target).origin !== ORIGIN) {
+          throw new Error('pf returned an unusable upload ticket.');
+        }
+        return { reference, target, bytes, digest: digests[index] };
+      });
+    }
+
+    // The signed address is the credential here; the access token isn't sent.
+    async function put({ reference, target, bytes, digest }) {
       const receipt = await send(target, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
       if (receipt?.sha256 !== digest) throw new Error('pf received different bytes than were sent.');
-      return ticket.staged_reference;
+      return reference;
+    }
+
+    async function upload(bytes, filename, purpose) {
+      const [ticket] = await tickets([{ bytes, filename }], purpose);
+      return put(ticket);
+    }
+
+    async function compareReceipts(marketplace, orderIds) {
+      const answer = await post('/finance/receipt-coverage/compare', { marketplace, order_ids: orderIds }).catch((error) => {
+        if (error.status === 404) return null;
+        throw error;
+      });
+      if (!Array.isArray(answer?.result?.orders)) throw new Error('pf does not support finding missing receipts yet.');
+      return answer.result.orders;
+    }
+
+    async function importReceipts(references) {
+      const results = (await post('/finance/receipt-imports', { staged_references: references, apply: true }))?.results;
+      if (!Array.isArray(results) || results.length !== references.length) throw new Error('pf did not confirm the receipts.');
+      return results;
     }
 
     async function preview(stagedReference, hints = []) {
@@ -242,7 +271,7 @@
     const linkPrintedNumber = (previewId, block, accountId) => post('/finance/statement-account-links',
       { preview_id: previewId, block, account_id: accountId, apply: true });
 
-    return { connect, disconnect, connected: () => tokens !== null, accounts, compare, upload, preview, apply, queue, linkSiteAccount, linkPrintedNumber };
+    return { connect, disconnect, connected: () => tokens !== null, accounts, compare, upload, tickets, put, compareReceipts, importReceipts, preview, apply, queue, linkSiteAccount, linkPrintedNumber };
   }
 
   FSD.pfClient = { ORIGIN, CLIENT_KEY, createPfClient };

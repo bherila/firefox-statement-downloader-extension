@@ -68,6 +68,12 @@ missing and runs the import. Tokens, previews and the decision to import stay in
 (`core/pf-client.js`, `core/pf-imports.js`): never decide what is missing or clean from local state,
 and never send a token or a preview's `confirm` to a page.
 
+A provider that sets `receiptImport` gets **Get missing receipts** (`core/pf-receipts.js`). `list()` returns
+only final receipts, and `fetch()` returns one in the exact format pf validates (`doordash.receipt.v1`,
+`shippo.invoice.v1`): every field present, amounts in whole cents, and a warning when the charges don't add
+up. pf refuses unknown fields, so change both sides together. A DoorDash order's `status_text` must be
+exactly `Cancelled` when it was cancelled; pf relies on it.
+
 ## Things that are true here and cost time to rediscover
 
 **Prefer the site's own API to its DOM.** Both rewritten providers replaced DOM

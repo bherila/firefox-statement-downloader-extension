@@ -299,9 +299,10 @@
         await FSD.createProviderStorage(provider.id).clearDone();
         report('Saved download progress was reset.');
       });
-      if (provider.statementImport) {
+      const mountPanel = provider.statementImport ? FSD.mountPfPanel : provider.receiptImport ? FSD.mountPfReceipts : null;
+      if (mountPanel) {
         const panel = drawer.shadow.querySelector('.pf');
-        FSD.mountPfPanel({ container: panel, provider, report, acquire, release });
+        mountPanel({ container: panel, provider, report, acquire, release });
         panel.hidden = false;
       }
       document.documentElement.appendChild(drawer.host);

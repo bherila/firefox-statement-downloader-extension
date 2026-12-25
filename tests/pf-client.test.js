@@ -152,3 +152,23 @@ test('a pf without the missing-statements API says so', async () => {
   await client.connect();
   await assert.rejects(client.compare({}), /does not support finding missing statements yet/);
 });
+
+test('several files share one ticket request, and none carries the access token', async () => {
+  const digest = (body) => createHash('sha256').update(body).digest('hex');
+  const { client, requests } = harness({ respond({ url, method, body }) {
+    if (url.endsWith('/finance/uploads/tickets')) {
+      return [200, { tickets: JSON.parse(body).files.map((file, index) => ({ staged_reference: `stg_${index}`, upload: { url: `${ORIGIN}/transfer/${index}` } })) }];
+    }
+    if (method === 'PUT') return [200, { sha256: digest(body) }];
+    if (url.endsWith('/finance/receipt-coverage/compare')) return [404, {}];
+    return null;
+  } });
+  await client.connect();
+  const files = [1, 2].map((byte) => ({ bytes: new Uint8Array([byte]), filename: `${byte}.json` }));
+  const tickets = await client.tickets(files, 'finance_import');
+  assert.equal(await client.put(tickets[1]), 'stg_1');
+  const put = requests.find((request) => request.method === 'PUT');
+  assert.equal(put.headers.Authorization, undefined);
+  assert.equal(requests.filter((request) => request.url.endsWith('/tickets')).length, 1);
+  await assert.rejects(client.compareReceipts('doordash.com', ['1']), /does not support/);
+});
