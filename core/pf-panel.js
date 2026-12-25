@@ -65,6 +65,35 @@
     const matching = element('div', { className: 'pf-matching' });
     const older = element('div', { className: 'pf-older' });
     const review = element('div', { className: 'pf-review' });
+    const cards = new Map();
+    function reviewGroup(label) {
+      const group = element('div', { className: 'pf-group' });
+      review.append(group);
+      return { label, group };
+    }
+    const ready = reviewGroup('Review now');
+    const warned = reviewGroup('Account warnings');
+    const blocked = reviewGroup('Cannot import');
+    const groups = [ready, warned, blocked];
+
+    function updateHeadings() {
+      let total = 0;
+      for (const { label, group } of groups) {
+        const size = group.querySelectorAll('.pf-card').length;
+        total += size;
+        const heading = group.querySelector('h4');
+        if (!size) heading?.remove();
+        else {
+          const title = `${label} (${size})`;
+          if (heading) heading.textContent = title;
+          else group.prepend(element('h4', { textContent: title }));
+        }
+      }
+      review.hidden = total === 0;
+      return total;
+    }
+    updateHeadings();
+
     const results = element('ul', { className: 'pf-results' });
     container.replaceChildren(
       element('h3', { textContent: 'Missing in pf' }),
@@ -96,7 +125,8 @@
     function addResult({ title, outcome, error }) {
       const row = element('li', { textContent: `${title}: ${OUTCOMES[outcome] || outcome}${error ? ` (${error})` : ''}` });
       row.dataset.outcome = outcome;
-      results.append(row);
+      // Pending items already have a card. A second status would go stale after approval.
+      if (outcome !== 'waiting') results.append(row);
       report(outcome === 'failed' ? { level: 'error', message: row.textContent } : row.textContent);
     }
 
@@ -105,7 +135,8 @@
 
     function addReview(item) {
       const pickers = new Map();
-      const card = element('section', { className: 'pf-card' }, element('h4', { textContent: item.account ? `${item.title} · ${item.account}` : item.title }));
+      const title = item.account ? `${item.account} · ${item.title}` : item.title;
+      const card = element('section', { className: 'pf-card' }, element('h5', { textContent: title }));
       card.dataset.id = item.id;
       if (item.period.from && item.period.to) card.append(element('p', { textContent: `${item.period.from} to ${item.period.to}` }));
       for (const block of item.accounts) {
@@ -121,8 +152,10 @@
       if (item.totalsAgree !== true) card.append(element('p', { className: 'pf-warning', textContent: 'The totals printed on the statement were not confirmed.' }));
       for (const warning of item.warnings) card.append(element('p', { className: 'pf-warning', textContent: warning.message }));
       // Without a choice to make, a statement pf refuses can't be fixed here.
-      if (item.ready || pickers.size) {
+      const actionable = item.ready || pickers.size > 0;
+      if (actionable) {
         const approve = element('button', { type: 'button', textContent: pickers.size ? 'Save accounts and import' : 'Import anyway' });
+        approve.setAttribute('aria-label', `${approve.textContent} — ${title}`);
         approve.addEventListener('click', () => run(async () => {
           const choices = {};
           for (const [block, select] of pickers) {
@@ -130,19 +163,25 @@
             choices[block] = Number(select.value);
           }
           const result = await ask('pfApprove', { id: item.id, choices });
-          card.remove();
-          for (const one of [{ ...result, title: item.title }, ...result.others]) {
-            review.querySelector(`[data-id="${one.id || item.id}"]`)?.remove();
-            if (one.outcome === 'waiting') addReview({ account: item.account, ...one.item });
+          for (const one of [{ ...result, id: item.id, title: item.title }, ...result.others]) {
+            // A shared account choice may refresh files with different site labels.
+            const previous = cards.get(one.id);
+            previous?.card.remove();
+            cards.delete(one.id);
+            if (one.outcome === 'waiting') addReview({ account: previous?.account, ...one.item });
             else addResult(one);
           }
-          summary.textContent = review.children.length ? `${count(review.children.length, 'statement')} left to review.` : 'Nothing left to review.';
+          const remaining = updateHeadings();
+          summary.textContent = remaining ? `${count(remaining, 'statement')} left to review.` : 'Nothing left to review.';
         }));
         card.append(approve);
       } else {
         card.append(element('p', { textContent: 'pf can’t import this one as it is. It stays missing.' }));
       }
-      review.append(card);
+      const destination = !actionable ? blocked : item.accountWarning ? warned : ready;
+      cards.set(item.id, { card, account: item.account });
+      destination.group.append(card);
+      updateHeadings();
     }
 
     async function getStatements(entries, controller) {
@@ -216,7 +255,9 @@
 
     start.addEventListener('click', () => run(async (controller) => {
       results.replaceChildren();
-      review.replaceChildren();
+      cards.clear();
+      for (const { group } of groups) group.replaceChildren();
+      updateHeadings();
       accountNames = [];
       summary.textContent = 'Connecting to pf…';
       const connection = await ask('pfConnect');
