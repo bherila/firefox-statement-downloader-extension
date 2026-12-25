@@ -65,6 +65,7 @@
     const matching = element('div', { className: 'pf-matching' });
     const older = element('div', { className: 'pf-older' });
     const review = element('div', { className: 'pf-review' });
+    const cards = new Map();
     function reviewGroup(label) {
       const group = element('div', { className: 'pf-group' });
       review.append(group);
@@ -162,10 +163,12 @@
             choices[block] = Number(select.value);
           }
           const result = await ask('pfApprove', { id: item.id, choices });
-          card.remove();
-          for (const one of [{ ...result, title: item.title }, ...result.others]) {
-            review.querySelector(`[data-id="${one.id || item.id}"]`)?.remove();
-            if (one.outcome === 'waiting') addReview({ account: item.account, ...one.item });
+          for (const one of [{ ...result, id: item.id, title: item.title }, ...result.others]) {
+            // A shared account choice may refresh files with different site labels.
+            const previous = cards.get(one.id);
+            previous?.card.remove();
+            cards.delete(one.id);
+            if (one.outcome === 'waiting') addReview({ account: previous?.account, ...one.item });
             else addResult(one);
           }
           const remaining = updateHeadings();
@@ -176,6 +179,7 @@
         card.append(element('p', { textContent: 'pf can’t import this one as it is. It stays missing.' }));
       }
       const destination = !actionable ? blocked : item.accountWarning ? warned : ready;
+      cards.set(item.id, { card, account: item.account });
       destination.group.append(card);
       updateHeadings();
     }
@@ -251,6 +255,7 @@
 
     start.addEventListener('click', () => run(async (controller) => {
       results.replaceChildren();
+      cards.clear();
       for (const { group } of groups) group.replaceChildren();
       updateHeadings();
       accountNames = [];

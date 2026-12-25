@@ -192,3 +192,27 @@ test('reviews put actions first and defer account warnings without changing down
   assert.deepEqual(headings(), ['Review now (3)', 'Account warnings (1)', 'Cannot import (1)']);
   assert.match(container.querySelector('.pf-summary').textContent, /5 statements left/);
 });
+
+test('refreshing related statements keeps each account label when a card changes groups', async () => {
+  const first = statement('first', '2025-01-31');
+  const second = statement('second', '2025-02-28');
+  first.document.account = 'Example individual';
+  second.document.account = 'Example joint';
+  const waiting = (id, settled) => ({ outcome: 'waiting', item: {
+    id, title: id, ready: settled, period: {}, totalsAgree: true, accountWarning: !settled,
+    warnings: [{ message: 'Review this statement.' }],
+    accounts: [{ block: 0, name: 'Example', settled, candidates: [7] }],
+  } });
+  const { click, container } = harness({ listing: { accounts: [one], documents: [first, second] }, answers: {
+    pfConnect: { connected: true }, pfAccounts: { accounts: [{ id: 7, name: 'Example' }] },
+    pfCompare: (message) => ({ result: { accounts: [matched], documents: message.documents.map(({ ref }) => ({
+      ref, status: 'missing', reason: 'newer', account_ids: [7] })) } }),
+    pfImportStatement: ({ title }) => waiting(title, false),
+    pfApprove: { outcome: 'imported', others: [{ id: 'second', title: 'second', ...waiting('second', true) }] },
+  } });
+  await click('Get missing statements');
+  await click('Save accounts and import');
+  assert.equal(container.querySelector('.pf-review h4').textContent, 'Review now (1)');
+  assert.equal(container.querySelector('.pf-card h5').textContent, 'Example joint · second');
+  assert.equal(container.querySelector('.pf-card button').getAttribute('aria-label'), 'Import anyway — Example joint · second');
+});
