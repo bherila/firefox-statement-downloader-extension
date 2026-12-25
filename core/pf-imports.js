@@ -45,6 +45,15 @@
     }
   }
 
+  function warningText(warning, accounts) {
+    const count = warning.context?.count;
+    // Keep the original block reference when one file covers several accounts.
+    if (accounts === 1 && warning.code === 'duplicates_detected' && warning.severity === 'info' && Number.isSafeInteger(count) && count > 0) {
+      return `${count} ${count === 1 ? 'transaction' : 'transactions'} already in the ledger will be skipped.`;
+    }
+    return String(warning.message || warning.code || '');
+  }
+
   /** What the page needs to show for a statement that waits. The digest that approves it stays here. */
   function present(item) {
     const { preview } = item;
@@ -54,7 +63,8 @@
       ready: preview.apply_ready === true && typeof preview.confirm === 'string',
       period: { from: preview.statement?.period_start || null, to: preview.statement?.period_end || null },
       totalsAgree: preview.verification?.passed ?? null,
-      warnings: (preview.warnings || []).map((warning) => ({ severity: warning.severity, message: String(warning.message || warning.code || '') })),
+      accountWarning: (preview.warnings || []).some((warning) => Number.isInteger(warning.context?.block)),
+      warnings: (preview.warnings || []).map((warning) => ({ severity: warning.severity, message: warningText(warning, preview.accounts?.length) })),
       accounts: (preview.accounts || []).map((block) => ({
         block: block.block,
         name: block.account_name || block.institution || 'Account',

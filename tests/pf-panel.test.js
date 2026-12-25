@@ -145,6 +145,9 @@ test('a statement that waits shows its warnings and imports when the owner appro
   await click('Save accounts and import');
   assert.equal(sent('pfApprove')[0].choices[0], 7);
   assert.equal(container.querySelector('.pf-card'), null);
+  assert.equal(container.querySelector('.pf-review h4'), null);
+  assert.equal(container.querySelector('.pf-summary').textContent, 'Nothing left to review.');
+  assert.doesNotMatch(container.querySelector('.pf-results').textContent, /Needs your review/);
 });
 
 test('reads a same-site address in the page and leaves another host to the background', async () => {
@@ -153,4 +156,39 @@ test('reads a same-site address in the page and leaves another host to the backg
   const elsewhere = await FSD.pfSync.fetchStatement(provider('https://reports.example.test/a.pdf'), {});
   assert.equal(elsewhere.url, 'https://reports.example.test/a.pdf');
   await assert.rejects(FSD.pfSync.fetchStatement(provider('https://site.example.test/a.pdf'), {}), /fetch is not a function/);
+});
+
+test('reviews put actions first and defer account warnings without changing downloads or losing choices', async () => {
+  const ids = ['blocked', 'warned', 'choice', 'ready', 'last'];
+  const documents = ids.map((id, i) => statement(id, `2025-01-0${i + 1}`));
+  const waiting = (id, ready, accountWarning, settled = true) => ({ outcome: 'waiting', item: {
+    id, title: id, ready, period: {}, totalsAgree: true, accountWarning,
+    warnings: [{ message: 'Review this statement.' }],
+    accounts: [{ block: 0, name: 'Example', settled, candidates: [7] }],
+  } });
+  const items = {
+    blocked: waiting('blocked', false, false),
+    warned: waiting('warned', true, true),
+    choice: waiting('choice', false, true, false),
+    ready: waiting('ready', true, false),
+    last: waiting('last', true, false),
+  };
+  const { click, container, downloads, sent } = harness({ listing: { accounts: [one], documents }, answers: {
+    pfConnect: { connected: true }, pfAccounts: { accounts: [{ id: 7, name: 'Example' }] },
+    pfCompare: (message) => ({ result: { accounts: [matched], documents: message.documents.map(({ ref }) => ({
+      ref, status: 'missing', reason: 'newer', account_ids: [7] })) } }),
+    pfImportStatement: ({ title }) => items[title],
+    pfApprove: () => ({ ...waiting('choice', true, false), others: [] }),
+  } });
+  const order = () => [...container.querySelectorAll('.pf-card')].map((card) => card.dataset.id);
+  const headings = () => [...container.querySelectorAll('.pf-review h4')].map((heading) => heading.textContent);
+  await click('Get missing statements');
+  assert.deepEqual(downloads, ids);
+  assert.deepEqual(headings(), ['Review now (2)', 'Account warnings (2)', 'Cannot import (1)']);
+  assert.deepEqual(order(), ['ready', 'last', 'warned', 'choice', 'blocked']);
+  await click('Save accounts and import');
+  assert.equal(sent('pfApprove')[0].choices[0], 7);
+  assert.deepEqual(order(), ['ready', 'last', 'choice', 'warned', 'blocked']);
+  assert.deepEqual(headings(), ['Review now (3)', 'Account warnings (1)', 'Cannot import (1)']);
+  assert.match(container.querySelector('.pf-summary').textContent, /5 statements left/);
 });

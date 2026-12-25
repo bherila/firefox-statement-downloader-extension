@@ -165,3 +165,24 @@ test('the background reads only Coinbase’s own report storage', async () => {
   assert.equal(refused.status, 500, 'the page needs the status to know when to stop');
   assert.equal(calls.length, 1);
 });
+
+test('review priority recognizes the first account block without disclosing warning context', async () => {
+  const warning = { severity: 'info', message: 'Review this entry.', context: { block: 0, detail: 'private detail' } };
+  const { send } = harness(preview({ clean: false, warnings: [warning] }));
+  const { item } = await send();
+  assert.equal(item.accountWarning, true);
+  assert.ok(!JSON.stringify(item).includes('private detail'));
+});
+
+test('only confirmed duplicate counts get a short message, keeping account numbers out of the label', async () => {
+  const warnings = [
+    { code: 'duplicates_detected', severity: 'info', message: 'Verbose notice', context: { block: 0, count: 2 } },
+    { code: 'possible_duplicates', severity: 'warning', message: 'Check these trades.', context: { block: 0, count: 1 } },
+  ];
+  const { send } = harness(preview({ clean: false, warnings }));
+  const { item } = await send();
+  assert.equal(item.warnings[0].message, '2 transactions already in the ledger will be skipped.');
+  assert.equal(item.warnings[1].message, 'Check these trades.');
+  const multi = harness(preview({ clean: false, warnings, accounts: [block(), block({ block: 1 })] }));
+  assert.equal((await multi.send()).item.warnings[0].message, 'Verbose notice');
+});
