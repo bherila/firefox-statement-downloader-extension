@@ -16,6 +16,17 @@
     reportsStorageHost, reportsOrigin: `https://${reportsStorageHost}`,
   });
 
+  const doordash = Object.freeze({
+    origin: 'https://www.doordash.com', marketplace: 'doordash.com', receiptSchema: 'doordash.receipt.v1',
+    /** The order a DoorDash address opens, as its dashed id, or null. */
+    orderOf(value) {
+      try {
+        const url = new URL(value);
+        return url.origin === doordash.origin ? url.pathname.match(/^\/orders\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/)?.[1] || null : null;
+      } catch (error) { return null; }
+    },
+  });
+
   function sleep(ms) {
     return new Promise((resolve) => root.setTimeout(resolve, ms));
   }
@@ -144,6 +155,7 @@
 
   Object.assign(namespace, {
     amz,
+    doordash,
     sleep,
     pad2,
     monthRange,

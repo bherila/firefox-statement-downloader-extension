@@ -20,6 +20,32 @@
     return node;
   }
 
+  /** Runs one operation at a time in the drawer, and says how it ended. */
+  function createRunner({ container, summary, report, acquire, release }) {
+    function setBusy(busy) {
+      container.querySelectorAll('button, select').forEach((control) => { /** @type {any} */ (control).disabled = busy; });
+    }
+
+    return async function run(operation) {
+      const controller = acquire();
+      if (!controller) {
+        summary.textContent = 'Wait for the current run to finish, or stop it.';
+        return;
+      }
+      setBusy(true);
+      try {
+        await operation(controller);
+      } catch (error) {
+        const stopped = error.stopped || FSD.isStopped(controller);
+        summary.textContent = stopped ? 'Stopped.' : error.message || String(error);
+        report(stopped ? 'Stopped.' : { level: 'error', message: `ERROR: ${error.message || error}` });
+      } finally {
+        release();
+        setBusy(false);
+      }
+    };
+  }
+
   /**
    * "Get missing statements" in the provider's drawer.
    *
@@ -46,28 +72,7 @@
       start, summary, matching, review, older, results,
     );
 
-    function setBusy(busy) {
-      container.querySelectorAll('button, select').forEach((control) => { /** @type {any} */ (control).disabled = busy; });
-    }
-
-    async function run(operation) {
-      const controller = acquire();
-      if (!controller) {
-        summary.textContent = 'Wait for the current run to finish, or stop it.';
-        return;
-      }
-      setBusy(true);
-      try {
-        await operation(controller);
-      } catch (error) {
-        const stopped = error.stopped || FSD.isStopped(controller);
-        summary.textContent = stopped ? 'Stopped.' : error.message || String(error);
-        report(stopped ? 'Stopped.' : { level: 'error', message: `ERROR: ${error.message || error}` });
-      } finally {
-        release();
-        setBusy(false);
-      }
-    }
+    const run = createRunner({ container, summary, report, acquire, release });
 
     function accountPicker(label, selectedId, extra = []) {
       const select = element('select');
@@ -229,5 +234,6 @@
   }
 
   FSD.mountPfPanel = mountPfPanel;
+  FSD.pfPanelParts = { element, count, createRunner };
   root.FinancialStatementDownloader = FSD;
 })(globalThis);

@@ -11,16 +11,26 @@
     { site: 'coinbase', page: /^https:\/\/accounts\.coinbase\.com\/statements\/pro/ },
     { site: 'netbenefits', page: /^https:\/\/workplaceservices\.fidelity\.com\/mybenefits\/savings2\// },
   ];
+  // Both sites change pages without loading a new one, so a sender's address can be an earlier page's.
+  const RECEIPT_SITES = [
+    { marketplace: 'doordash.com', page: /^https:\/\/www\.doordash\.com\// },
+    { marketplace: 'goshippo.com', page: /^https:\/\/apps\.goshippo\.com\// },
+  ];
+  const MAX_RECEIPTS = 10;
+  const MAX_RECEIPT_BYTES = 512 * 1024;
   const CONFIRMED = ['account_number', 'confirmed_link'];
 
   function looksLikePdf(bytes) {
     return bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
   }
 
-  function siteOf(sender) {
+  function pageOf(sender, sites) {
     if (!sender?.tab || sender.tab.incognito || sender.frameId !== 0 || typeof sender.url !== 'string') return null;
-    return SITES.find((entry) => entry.page.test(sender.url))?.site || null;
+    return sites.find((entry) => entry.page.test(sender.url)) || null;
   }
+
+  const siteOf = (sender) => pageOf(sender, SITES)?.site || null;
+  const marketplaceOf = (sender) => pageOf(sender, RECEIPT_SITES)?.marketplace || null;
 
   /** Waits out pf's rate limits, but gives up after a few so a run can't hang for hours. */
   async function withinLimits(operation) {
@@ -156,6 +166,22 @@
     return { importStatement, approve, clear: () => waiting.clear(), waiting: () => waiting.size };
   }
 
+  /** Stores receipts a page read in pf, together or not at all. */
+  async function importReceipts(client, marketplace, receipts, call = withinLimits) {
+    if (!Array.isArray(receipts) || !receipts.length || receipts.length > MAX_RECEIPTS) throw new Error('Send between one and ten receipts.');
+    const files = receipts.map((receipt) => {
+      if (receipt?.marketplace !== marketplace || !/^[a-z0-9]{1,64}$/.test(String(receipt.order_id))) throw new Error('A receipt is from another site.');
+      // The same bytes the browsing queue sends, so pf recognizes a receipt it already has.
+      const bytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2));
+      if (bytes.length > MAX_RECEIPT_BYTES) throw new Error('A receipt is larger than pf accepts.');
+      return { bytes, filename: `${marketplace.split('.')[0]}-${receipt.order_id}.json` };
+    });
+    const references = [];
+    for (const ticket of await call(() => client.tickets(files, 'finance_import'))) references.push(await call(() => client.put(ticket)));
+    const results = await call(() => client.importReceipts(references));
+    return { duplicates: results.filter((result) => result.duplicate === true).length };
+  }
+
   function start() {
     const { browser } = root;
     const client = FSD.pfClient.createPfClient();
@@ -181,12 +207,20 @@
       if (!message || typeof message.action !== 'string' || !message.action.startsWith('pf')) return undefined;
       const settings = sender?.url === OPTIONS_URL && !sender.tab?.incognito;
       const site = siteOf(sender);
-      if (!settings && !site) return undefined;
+      const marketplace = marketplaceOf(sender);
+      if (!settings && !site && !marketplace) return undefined;
       if (message.action === 'pfStatus') return reply(async () => ({ connected: client.connected() }));
       if (message.action === 'pfConnect') return reply(connect);
       if (message.action === 'pfDisconnect' && settings) return reply(async () => { disconnect(); });
-      if (!site) return undefined;
+      if (!site && !marketplace) return undefined;
       if (message.action === 'pfOpenSettings') return reply(async () => { await browser.runtime.openOptionsPage(); });
+      if (marketplace) {
+        if (message.action === 'pfCompareReceipts') {
+          return reply(async () => ({ orders: await withinLimits(() => client.compareReceipts(marketplace, message.orderIds)) }));
+        }
+        if (message.action === 'pfImportReceipts') return reply(() => importReceipts(client, marketplace, message.receipts));
+        return undefined;
+      }
       if (message.action === 'pfAccounts') return reply(async () => ({ accounts: await client.accounts() }));
       if (message.action === 'pfCompare') {
         return reply(async () => ({ result: await withinLimits(() => client.compare({
@@ -220,7 +254,7 @@
     });
   }
 
-  FSD.pfImports = { createPfImports, siteOf, looksLikePdf };
+  FSD.pfImports = { createPfImports, importReceipts, siteOf, marketplaceOf, looksLikePdf };
   root.FinancialStatementDownloader = FSD;
   if (root.browser?.runtime) start();
 })(globalThis);

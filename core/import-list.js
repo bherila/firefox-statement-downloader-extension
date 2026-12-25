@@ -23,7 +23,7 @@
     });
     return [...groups.values()].map((group) => {
       const info = summary(group.latest);
-      const merchant = info.layout === 'whole_foods' ? 'Whole Foods' : info.layout === 'fresh' ? 'Fresh' : FSD.amz.displayName;
+      const merchant = info.marketplace === FSD.doordash.marketplace ? 'DoorDash' : info.layout === 'whole_foods' ? 'Whole Foods' : info.layout === 'fresh' ? 'Fresh' : FSD.amz.displayName;
       return { ...group, summary: info, merchant, held: group.records.filter((record) => record.data).length,
         waiting: group.records.some((record) => record.status === 'local'),
         sent: group.records.some((record) => record.status === 'received') && group.records.every((record) => ['received', 'suppressed'].includes(record.status)),

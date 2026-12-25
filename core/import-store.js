@@ -58,7 +58,8 @@
       const layout = data?.layout || previous.layout;
       const count = (value, limit) => Number.isSafeInteger(value) && value >= 0 && value <= limit ? value : 0;
       const summary = {
-        orderId: sourceKind(record) === 'receipt' && typeof orderId === 'string' && /^\d{3}-\d{7}-\d{7}$/.test(orderId) ? orderId : null,
+        orderId: sourceKind(record) === 'receipt' && typeof orderId === 'string'
+          && (marketplace === FSD.doordash.marketplace ? /^[a-f0-9]{32}$/ : /^\d{3}-\d{7}-\d{7}$/).test(orderId) ? orderId : null,
         marketplace: typeof marketplace === 'string' && /^[a-z0-9.-]{1,100}\.[a-z]{2,}$/.test(marketplace) ? marketplace : null,
         layout: sourceKind(record) === 'receipt' && ['standard', 'whole_foods', 'fresh'].includes(layout) ? layout : null,
         itemCount: sourceKind(record) === 'receipt' ? count(data?.items?.length ?? previous.itemCount, 500) : 0,
@@ -120,7 +121,58 @@
       return records.filter((record) => !removed.has(record.id));
     }
 
+    const cents = (value) => {
+      if (value === null) return null;
+      if (!Number.isSafeInteger(value)) throw new Error('Invalid receipt amount.');
+      return value;
+    };
+    const optionalText = (value, max = 2000) => {
+      if (value === null || value === undefined) return null;
+      if (typeof value !== 'string' || value.length > max) throw new Error('Invalid receipt text.');
+      // Free-text cells can include a gift-card claim code. Reject the whole
+      // capture before hashing or writing it; never echo the matching text.
+      if (/(?:^|[^a-z0-9])(?:[a-z0-9]{4}[-\u2010-\u2015][a-z0-9]{6}[-\u2010-\u2015][a-z0-9]{4,5}|(?=[a-z0-9]*\d)[a-z0-9]{14,15})(?![a-z0-9])/i.test(value)) {
+        throw Object.assign(new Error('Receipt text may contain a redeemable code. Nothing was saved.'), { name: 'ReceiptPrivacyError' });
+      }
+      return value;
+    };
+
+    async function captureDoorDash(receipt) {
+      const orderUuid = FSD.doordash.orderOf(receipt.source_url);
+      const list = (value, max) => Array.isArray(value) && value.length <= max;
+      if (receipt.marketplace !== FSD.doordash.marketplace || receipt.currency !== 'USD'
+        || !orderUuid || orderUuid.replaceAll('-', '') !== receipt.order_id
+        || !['Completed', 'Cancelled'].includes(receipt.status_text)
+        || !(receipt.order_date_text === null || /^\d{4}-\d{2}-\d{2}$/.test(receipt.order_date_text))
+        || !list(receipt.items, 500) || !list(receipt.charges, 100) || !list(receipt.payments, 20) || !list(receipt.warnings, 50)) {
+        throw new Error('Invalid DoorDash receipt.');
+      }
+      // The same fields in the same order as the provider's, so both ways of
+      // collecting an order produce identical bytes and pf keeps one copy.
+      return saveSource({
+        schema: receipt.schema, marketplace: receipt.marketplace, currency: receipt.currency, order_id: receipt.order_id,
+        source_url: `${FSD.doordash.origin}/orders/${orderUuid}`,
+        store_name: optionalText(receipt.store_name, 300), order_date_text: receipt.order_date_text,
+        status_text: receipt.status_text, delivery_date_text: null,
+        items: receipt.items.map((item) => {
+          const title = optionalText(item.title);
+          if (!title) throw new Error('Missing receipt item title.');
+          if (item.quantity !== null && (!Number.isFinite(item.quantity) || item.quantity <= 0 || item.quantity > 100000)) throw new Error('Invalid receipt quantity.');
+          return { title, detail: optionalText(item.detail), quantity: item.quantity, quantity_unit: null,
+            unit_price_cents: cents(item.unit_price_cents), line_total_cents: cents(item.line_total_cents) };
+        }),
+        charges: receipt.charges.map((charge) => ({ label: optionalText(charge.label, 300), amount_cents: cents(charge.amount_cents) })),
+        payments: receipt.payments.map((payment) => {
+          if (payment.last4 !== null && !/^\d{4}$/.test(payment.last4)) throw new Error('Invalid receipt payment.');
+          return { method: optionalText(payment.method, 60), last4: payment.last4, amount_cents: cents(payment.amount_cents) };
+        }),
+        total_cents: cents(receipt.total_cents),
+        warnings: receipt.warnings.map((warning) => optionalText(warning, 100)),
+      }, 'receipt', 'doordash');
+    }
+
     async function capture(receipt) {
+      if (receipt?.schema === FSD.doordash.receiptSchema) return captureDoorDash(receipt);
       // Reconstruct an allowlisted payload; never retain DOM/headers/addresses
       // or arbitrary extra fields from a provider message.
       if (!receipt || receipt.schema !== FSD.amz.receiptSchema || receipt.marketplace !== FSD.amz.marketplace
@@ -130,21 +182,6 @@
         || !Array.isArray(receipt.charges) || !receipt.charges.length || receipt.charges.length > 100) {
         throw new Error(`Invalid ${FSD.amz.displayName} receipt.`);
       }
-      const optionalText = (value, max = 2000) => {
-        if (value === null || value === undefined) return null;
-        if (typeof value !== 'string' || value.length > max) throw new Error('Invalid receipt text.');
-        // Free-text cells can include a gift-card claim code. Reject the whole
-        // capture before hashing or writing it; never echo the matching text.
-        if (/(?:^|[^a-z0-9])(?:[a-z0-9]{4}[-\u2010-\u2015][a-z0-9]{6}[-\u2010-\u2015][a-z0-9]{4,5}|(?=[a-z0-9]*\d)[a-z0-9]{14,15})(?![a-z0-9])/i.test(value)) {
-          throw Object.assign(new Error('Receipt text may contain a redeemable code. Nothing was saved.'), { name: 'ReceiptPrivacyError' });
-        }
-        return value;
-      };
-      const cents = (value) => {
-        if (value === null) return null;
-        if (!Number.isSafeInteger(value)) throw new Error('Invalid receipt amount.');
-        return value;
-      };
       const source = new URL(receipt.source_url);
       if (FSD.providers.amz.helpers.pageKind(source.href) !== 'detail'
         || source.searchParams.get('orderID') !== receipt.order_id) throw new Error('Invalid receipt source.');
@@ -247,7 +284,7 @@
         let record = records.find((item) => item.id === id);
         const alreadySaved = Boolean(record);
         if (!record) {
-          const prefix = kind === 'receipt' ? `amz-${data.order_id}` : 'amz-gift-card-balance';
+          const prefix = kind === 'receipt' ? `${provider}-${data.order_id}` : 'amz-gift-card-balance';
           record = { id, kind, provider, data,
             filename: `${prefix}-${id.slice(0, 12)}.json`, contentType: 'application/json',
             createdAt: new Date(now()).toISOString(), userId: settings.userId, status: 'local',

@@ -19,6 +19,8 @@
     function location(value) {
       try {
         const url = new URL(value);
+        const doordash = FSD.doordash.orderOf(value);
+        if (doordash) return { kind: 'detail', doordash: true, orderId: doordash.replaceAll('-', ''), key: `${url.origin}/orders/${doordash}` };
         if (url.origin !== FSD.amz.origin) return null;
         const receipt = FSD.providers.amz.helpers.pageKind(value);
         const kind = receipt || (['/gc/balance', '/gp/css/gc/balance'].includes(url.pathname) ? 'balance' : null);
@@ -31,8 +33,9 @@
     }
 
     function sourceSender(sender) {
-      return sender?.tab && Number.isInteger(sender.tab.id) && sender.tab.id >= 0 && sender.frameId === 0
-        ? location(sender.url) : null;
+      if (!sender?.tab || !Number.isInteger(sender.tab.id) || sender.tab.id < 0 || sender.frameId !== 0) return null;
+      // DoorDash changes pages without loading a new one, and only the tab's address follows.
+      return location(String(sender.url).startsWith(`${FSD.doordash.origin}/`) ? sender.tab.url : sender.url);
     }
 
     function readPreferences() {
@@ -51,7 +54,10 @@
       const page = sourceSender(sender);
       if (!page) return undefined;
       const preferences = await readPreferences();
-      return { ok: true, enabled: !sender.tab.incognito && (page.kind !== 'balance' || preferences.giftCardsEnabled), generation: preferences.generation };
+      // A complete receipt already saved here spares DoorDash the request.
+      const known = page.doordash && !sender.tab.incognito && (await store.snapshot()).records
+        .some((record) => summary(record).orderId === page.orderId && !partial(record) && record.status !== 'refused');
+      return { ok: true, ...(page.doordash ? { saved: known } : {}), enabled: !sender.tab.incognito && (page.kind !== 'balance' || preferences.giftCardsEnabled), generation: preferences.generation };
     }
 
     const summary = (record) => record.summary || {
@@ -125,7 +131,7 @@
     async function failed(sender, orderId, error) {
       const page = sourceSender(sender);
       if (!page || sender.tab.incognito || page.kind === 'history' || !await sameOpenPage(sender, page)) return;
-      if (page.kind === 'detail' && (orderId !== page.orderId || !ORDER_ID.test(orderId || ''))) return;
+      if (page.kind === 'detail' && (!page.orderId || orderId !== page.orderId)) return;
       if (!(await policy(sender))?.enabled) return;
       storageRefused = true;
       tabStates.set(sender.tab.id, { key: page.key, current: { state: 'storage_refused', kind: page.kind === 'balance' ? 'gift-card-snapshot' : 'receipt',
@@ -211,8 +217,8 @@
     const safely = (fn) => Promise.resolve().then(fn).catch(() => ({ ok: false, error: 'Capture status is unavailable. Open settings to review.' }));
     browser.runtime?.onMessage?.addListener((message, sender) => {
       if (!message || typeof message.action !== 'string') return undefined;
-      if (message.action === 'amzCapturePolicy' && sourceSender(sender)) return safely(() => policy(sender));
-      if (message.action === 'amzPageStatus' && sourceSender(sender)) return safely(async () => {
+      if (['amzCapturePolicy', 'doordashCapturePolicy'].includes(message.action) && sourceSender(sender)) return safely(() => policy(sender));
+      if (['amzPageStatus', 'doordashPageStatus'].includes(message.action) && sourceSender(sender)) return safely(async () => {
         const page = sourceSender(sender);
         if (!(await policy(sender))?.enabled || !await sameOpenPage(sender, page)) return { ok: true };
         if (message.state === 'history' && page.kind === 'history') {

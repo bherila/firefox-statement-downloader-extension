@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Financial Statement Downloader",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Bulk-downloads statements and related financial documents from supported institutions.",
   "background": {
     "scripts": [
@@ -13,6 +13,7 @@
       "core/import-status.js",
       "core/pf-client.js",
       "core/pf-imports.js",
+      "core/shippo-session.js",
       "core/capture-background.js",
       "core/import-background.js",
       "background.js"
@@ -28,6 +29,8 @@
     "https://www.wealthfront.com/*",
     "https://connect.meritain.com/*",
     "https://ext-web.etrade.com/*",
+    "https://www.doordash.com/*",
+    "https://service.goshippo.com/*",
     "https://pfifi.com/*",
     "webRequest",
     "downloads",
@@ -45,6 +48,8 @@
         "https://connect.meritain.com/Member/MemberClaim/ClaimSummary*",
         "https://us.etrade.com/etx/pxy/accountdocs*",
         "https://workplaceservices.fidelity.com/mybenefits/savings2/*",
+        "https://www.doordash.com/*",
+        "https://apps.goshippo.com/*",
         "https://__AMZ_HOST__/gp/css/order-history*",
         "https://__AMZ_HOST__/your-orders/*",
         "https://__AMZ_HOST__/fopo/order-details*",
@@ -58,6 +63,7 @@
         "core/batch.js",
         "core/pf-sync.js",
         "core/pf-panel.js",
+        "core/pf-receipts.js",
         "core/ui.js",
         "providers/coinbase.js",
         "providers/fidelity.js",
@@ -65,6 +71,8 @@
         "providers/netbenefits.js",
         "providers/meritain.js",
         "providers/etrade.js",
+        "providers/doordash.js",
+        "providers/shippo.js",
         "providers/amz.js",
         "providers/amz-gift-cards.js",
         "content.js"

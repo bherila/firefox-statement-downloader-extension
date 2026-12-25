@@ -90,3 +90,22 @@ test('passive merchant providers never mount UI or alter any supported page DOM'
     assert.equal(mounts, 0, route); assert.equal(requests, 0, route);
   }
 });
+
+test('a provider that is passive on some pages mounts its button on the others', () => {
+  const scheduled = []; let passive = true; let mounts = 0; let destroyed = 0; let changed;
+  const provider = { isSupportedPage: () => true, passive: () => passive, async observePage() {} };
+  vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname, '../content.js'), 'utf8'), {
+    FinancialStatementDownloader: { providers: { example: provider }, mountProvider() { mounts += 1; return { ensureMounted() {}, destroy() { destroyed += 1; } }; } },
+    document: { documentElement: {} }, setTimeout: (callback) => scheduled.push(callback), addEventListener() {},
+    MutationObserver: class { constructor(callback) { changed = callback; } observe() {} },
+  });
+  const settle = () => { changed(); scheduled.pop()(); scheduled.length = 0; };
+  scheduled.pop()();
+  assert.equal(mounts, 0);
+  passive = false; settle(); settle();
+  assert.deepEqual([mounts, destroyed], [1, 0]);
+  passive = true; settle(); settle();
+  assert.deepEqual([mounts, destroyed], [1, 1]);
+  passive = false; settle();
+  assert.equal(mounts, 2);
+});

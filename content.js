@@ -50,9 +50,10 @@
       });
     }
 
-    if (provider.passive) {
+    if (typeof provider.passive === 'function' ? provider.passive() : provider.passive) {
       if (activeApp) activeApp.destroy();
-      activeProvider = provider;
+      // Not the active one, so its button mounts when it stops being passive.
+      activeProvider = null;
       activeApp = null;
       return;
     }

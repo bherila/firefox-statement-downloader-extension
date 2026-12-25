@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { amz } = require('../scripts/build.js');
+const { doordash } = (() => { const scope = { URL }; require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname, '../core/runtime.js'), 'utf8'), scope); return scope.FinancialStatementDownloader; })();
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
@@ -20,7 +21,7 @@ function harness(captureBackground) {
     async clear() { calls.push(['clear']); },
     async stop(reason) { calls.push(['stop', reason]); },
   };
-  const FSD = { amz, captureBackground, importStore: { createImportStore: () => store },
+  const FSD = { amz, doordash, captureBackground, importStore: { createImportStore: () => store },
     importClient: { ORIGIN: 'https://pfifi.com', createImportClient: () => ({}) },
     providers: { amz: { helpers: { pageKind(value) {
       const url = new URL(value);
@@ -48,6 +49,31 @@ test('untrusted, private, iframe, and mismatched-order messages cannot capture d
   assert.equal(calls.filter(([kind]) => kind === 'capture').length, 0);
   assert.equal((await handler(message, sender)).ok, true);
   assert.equal(calls.filter(([kind]) => kind === 'capture').length, 1);
+});
+
+test('a DoorDash receipt is saved only for the order open in that tab', async () => {
+  const { handler, calls } = harness();
+  const uuid = '00000000-0000-4000-8000-000000000001';
+  const message = { action: 'captureDoorDashReceipt', receipt: { schema: 'doordash.receipt.v1', order_id: uuid.replaceAll('-', '') } };
+  // The page that first loaded can be another one; only the tab's address is current.
+  const sender = { url: 'https://www.doordash.com/home', frameId: 0, tab: { id: 1, url: `https://www.doordash.com/orders/${uuid}` } };
+  for (const override of [{ url: 'https://example.test/' }, { url: 'https://www.doordash.com.example.test/' }, { frameId: 1 }, { tab: { ...sender.tab, incognito: true } }]) {
+    assert.equal(handler(message, { ...sender, ...override }), undefined);
+  }
+  for (const url of ['https://www.doordash.com/orders', `https://www.doordash.com/orders/${uuid.replace(/1$/, '2')}`]) {
+    assert.equal((await handler(message, { ...sender, tab: { id: 1, url } })).ok, false);
+  }
+  assert.equal((await handler({ ...message, receipt: { ...message.receipt, schema: amz.receiptSchema } }, sender)).ok, false);
+  assert.equal(calls.filter(([kind]) => kind === 'capture').length, 0);
+  assert.equal((await handler(message, sender)).ok, true);
+  assert.equal(calls.filter(([kind]) => kind === 'capture').length, 1);
+});
+
+test('an opened marketplace page cannot list DoorDash receipts', async () => {
+  const { handler, store } = harness();
+  store.snapshot = async () => ({ records: [{ id: 'a', kind: 'receipt', data: { marketplace: amz.marketplace } }, { id: 'b', kind: 'receipt', data: { marketplace: 'doordash.com' } }] });
+  const result = await handler({ action: 'listAmzReceipts' }, { url: `${amz.origin}/your-orders/order-details?orderID=100-1000000-1000000`, frameId: 0, tab: { id: 1 } });
+  assert.deepEqual(Array.from(result.receipts, (receipt) => receipt.id), ['a']);
 });
 
 test('only the extension settings page may configure imports or enumerate the outbox', async () => {

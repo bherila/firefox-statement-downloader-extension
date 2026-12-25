@@ -12,6 +12,8 @@ your existing signed-in session.
 | Fidelity Investments | Statements, trade confirmations, account records, and tax forms | Supported |
 | Wealthfront | Statements, trade confirmations, and tax forms | Supported |
 | E*TRADE | Statements, trade confirmations, tax forms, and correspondence | Needs live verification |
+| DoorDash | Saves each order's receipt when you open it; can also collect every finished order at once | Needs live verification |
+| Shippo | One receipt per paid invoice, with every label on it | Needs live verification |
 | Fidelity NetBenefits | Generated plan statements and transaction history | Untested against a live plan |
 | Meritain Health | Medical and Rx EOB PDFs | Supported |
 | AMZ US | Standard, Whole Foods in-store, and Fresh itemized receipts | Passive capture; validated against saved pages |
@@ -102,6 +104,29 @@ The run stops at the first sign of a lapsed session, a refusal or a rate limit f
 after three failures in a row. Coinbase and NetBenefits make a statement for any period asked for, so
 only periods that continue pf's history are requested.
 
+## DoorDash receipts as you browse
+
+Open an order on DoorDash and its receipt is saved, like the order pages above: same toolbar mark, same
+queue, same one-time connection and Pause in settings. Nothing is sent until you connect. An order still on its way isn't
+saved; open it again once it is delivered. DoorDash draws an order from data the page doesn't keep, so the
+extension repeats that page's own request, once each time you open an order it hasn't saved yet. It never
+retries, and it never opens other orders by itself.
+
+For past orders, use **Get missing receipts** on the Orders page.
+
+## Missing receipts
+
+On DoorDash's Orders page and Shippo's Billing page, **Get missing receipts** asks pf which of the
+site's receipts it doesn't have, reads those one at a time, and sends them in groups of ten. In pf, **Match to
+charges** on the Receipts page then proposes the card charge each one belongs to; nothing is linked until
+you approve it there. **Find documents** and **Download** save the same data as JSON files instead.
+
+- An order still on its way, or an invoice Shippo hasn't charged yet, is left out until it is final.
+- A receipt whose charges don't add up to its total is sent marked incomplete, and fetched again next time.
+- Names, addresses, phone numbers and delivery instructions are never read into a receipt. A card is
+  kept as its brand and last four digits.
+- DoorDash shows the credits an order used, but not the balance that is left.
+
 Retail Fidelity, NetBenefits, and the credit card are three separate archives, not one.
 The retail document APIs return nothing for workplace or card accounts even though both
 appear in the retail account list, so documents for them have to come from their own
@@ -158,6 +183,18 @@ PDF contents—and the next document search marks matching EOBs as already compl
 During an active run, the provider refreshes Meritain's normal API token at least every
 four minutes as a best-effort session keepalive. Server-enforced absolute timeouts and
 explicit refusals are still terminal; the extension does not retry through them.
+
+DoorDash's order list comes from the page's own GraphQL request, twenty at a time, until a page brings
+nothing new. A receipt is part of the data the site sends for `/orders/<id>`, so one request gives its items,
+charges and payment. Amounts there are unsigned: a discount or credit is negative only in its printed
+text. The order date is the day at the store, taken from the store's own time zone.
+
+DoorDash and Shippo change pages without loading a new one, so the extension is present on all of their
+pages and acts only on the ones named here.
+
+Shippo's Billing page reads a REST API on another host with a token it keeps to itself. The background
+notes that token from the page's own requests, per tab and in memory only, and makes the invoice reads
+itself; the page never receives it. Only invoice reads are allowed.
 
 No provider is forced through Coinbase's monthly report-generation model.
 
@@ -248,9 +285,10 @@ works and what to do if hooks are not firing.
 - Downloads go through Firefox's downloads API or the institution's own download control.
 - Host permissions are limited to the supported institutions, their known report hosts, and pfifi.com.
   Nothing is sent to pfifi.com until you connect.
+- Shippo's access token stays in the extension's background and is sent only to Shippo.
 - Documents pages never receive the pf access token or the code that approves an import.
 
 Financial sites change frequently. Review the document count and filenames reported by the
 drawer, use conservative delays, and verify downloaded files. This project is independent
-and is not affiliated with or endorsed by Coinbase, E*TRADE, Fidelity Investments,
-Meritain Health, or Wealthfront.
+and is not affiliated with or endorsed by Coinbase, DoorDash, E*TRADE, Fidelity Investments,
+Meritain Health, Shippo, or Wealthfront.

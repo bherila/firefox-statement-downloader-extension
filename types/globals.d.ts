@@ -20,7 +20,10 @@ interface FsdProvider {
   observePage?(): Promise<void>;
   /** Set by providers whose statements pf can be asked about and sent. */
   statementImport?: FsdStatementImport;
-  passive?: boolean;
+  /** Set by providers whose receipts pf can be asked about and sent. */
+  receiptImport?: FsdReceiptImport;
+  /** Saves what the person opens and mounts nothing. A function when that depends on the page. */
+  passive?: boolean | (() => boolean);
   matches?(url: string): boolean;
   requiresDateRange?: boolean;
   docTypes?: Array<{ code: string; label: string }>;
@@ -36,6 +39,18 @@ interface FsdStatementImport {
   }>;
   /** Turns a downloaded file into one pf can read. */
   prepare?(outcome: any): { data: Uint8Array; filename: string };
+  delayMs?: number;
+}
+
+interface FsdReceiptImport {
+  /** Every final receipt the site has, and how many it left out. `orderId` is the id pf stores. */
+  list(report?: any, controller?: any): Promise<{
+    receipts: Array<{ orderId: string; title: string; entry: any }>;
+    left: number;
+    leftReason: string;
+  }>;
+  /** One receipt in the format pf stores. */
+  fetch(entry: any, report?: any, controller?: any): Promise<any>;
   delayMs?: number;
 }
 
