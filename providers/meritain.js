@@ -265,27 +265,7 @@
     };
   }
 
-  function disambiguateFilenames(documents) {
-    const reserved = new Set(documents.map((document) => document.filename));
-    const assigned = new Set();
-    return documents.map((document) => {
-      if (!assigned.has(document.filename)) {
-        assigned.add(document.filename);
-        return document;
-      }
-      let suffix = 2;
-      let filename;
-      do {
-        filename = document.filename.replace(/\.pdf$/, `-${suffix}.pdf`);
-        suffix += 1;
-      } while (reserved.has(filename) || assigned.has(filename));
-      assigned.add(filename);
-      return {
-        ...document,
-        filename,
-      };
-    });
-  }
+  const { disambiguateFilenames } = app;
 
   function storage() {
     return app.createProviderStorage(PROVIDER_ID);
@@ -356,7 +336,7 @@
     const imported = await loadImportedFilenames(context);
     if (imported.size === 0) return 0;
     const matches = documents.filter((document) => imported.has(filenameKey(document.filename)));
-    await storage().markDoneMany(matches);
+    await storage().markDoneMany(matches, 'imported');
     if (matches.length > 0) {
       notify(report, 'discovery-progress', `Matched ${matches.length} EOB${matches.length === 1 ? '' : 's'} from the imported archive.`, {
         count: matches.length,
@@ -568,7 +548,7 @@
     } while (!isStopped(controller));
 
     if (isStopped(controller)) throw cancellationError(controller);
-    const result = disambiguateFilenames(documents);
+    const result = await disambiguateFilenames(documents);
     await seedImportedCompletions(result, context, report);
     notify(report, 'discovery-progress', `Meritain returned ${documents.length} EOB candidates.`, { count: documents.length });
     return result;

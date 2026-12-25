@@ -447,6 +447,7 @@
       }
 
       const documents = [];
+      const profileId = (await loadTemplate())?.profile_id;
       for (const { year, month } of monthsInRange(
         normalized.startYear,
         normalized.startMonth,
@@ -456,7 +457,12 @@
         if (isStopped(controller)) break;
         for (const reportType of normalized.types) {
           if (isStopped(controller)) break;
-          documents.push(statementDocument(reportType, year, month, normalized.delayMs));
+          const document = statementDocument(reportType, year, month, normalized.delayMs);
+          if (profileId) {
+            document.id = profileId + ':' + document.id;
+            document.metadata.profileId = profileId;
+          }
+          documents.push(document);
         }
       }
       notify(report, 'discovered', `Found ${documents.length} Coinbase reports`, {
@@ -476,6 +482,9 @@
         throw new Error('Coinbase is not calibrated; click a PDF/CSV link once before downloading');
       }
 
+      if (metadata.profileId && metadata.profileId !== template.profile_id) {
+        throw Object.assign(new Error('Coinbase profile changed. Find documents again.'), { sessionExpired: true });
+      }
       notify(report, 'generating', `Generating ${document.title}`, { document });
       const reportId = await withRetry(() => generateReport(template, document), report, document, controller);
       notify(report, 'preparing', `Waiting for ${document.title}`, { document });

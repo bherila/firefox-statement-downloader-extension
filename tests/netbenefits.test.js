@@ -142,3 +142,21 @@ test('lists whole years for transaction exports', () => {
 
   assert.deepEqual(yearsInRange('2023-06-01', '2025-02-01'), [2023, 2024, 2025]);
 });
+
+test('partial ranges and plan changes cannot reuse the same download identity', async (t) => {
+  const provider = loadProvider();
+  let client = 'sample-a';
+  global.document = { querySelector(selector) {
+    return { value: selector.includes('sodClientId') ? client : 'sample', textContent: 'Example' };
+  } };
+  t.after(() => { delete global.document; });
+  const discover = (startDate) => provider.discoverDocuments({ startDate, endDate: '2025-01-31', now: '2025-02-01' });
+  const full = await discover('2025-01-01');
+  const partial = await discover('2025-01-10');
+  client = 'sample-b';
+  const other = await discover('2025-01-01');
+  assert.equal(new Set([...full, ...partial, ...other].map((item) => item.id)).size, 6);
+  for (const item of full) {
+    await assert.rejects(provider.downloadDocument({ ...item, provider: provider.id }), /plan changed/);
+  }
+});

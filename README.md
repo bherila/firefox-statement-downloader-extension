@@ -161,7 +161,7 @@ See `docs/netbenefits-calibration.md`.
 Wealthfront needs only two authenticated GETs, both of which return the whole corpus with
 no range or page parameter; its documents page paginates in memory, so scraping the table
 would page through data the extension can request once. Documents are served directly at
-stable URLs, so downloads go straight to the browser. Trade confirmations outnumber
+stable URLs. The extension reads each once for saving and hashing. Trade confirmations outnumber
 everything else several times over and are offered but not preselected.
 
 E*TRADE advertises the available years separately for each document type. The provider
@@ -214,6 +214,14 @@ once that preview exists, and any change to the controls invalidates it. Request
 spaced with a randomized delay so the cadence is not a fixed signature, and completed
 document IDs are recorded so an interrupted run resumes instead of restarting.
 Per-file progress reports show the current file, total files, and how many remain.
+
+Firefox must report a completed download before the extension records its size and SHA-256.
+**Settings → Export download inventory as JSON** saves a [local inventory](docs/download-inventory.md)
+with aliases for private fields. The extension checks identity, path, size and Firefox history
+on subsequent runs. A filename alone cannot prove a match. Distinct documents that would
+share a path get stable suffixes. If Firefox chooses a different name anyway, check Downloads
+before retrying. Earlier versions recorded only progress flags, so an upgrade can save
+additional copies of older files. Resetting progress also clears that provider’s inventory.
 
 Each provider owns its page detection, document discovery, pagination, authenticated
 download behavior, and filenames under `providers/`.

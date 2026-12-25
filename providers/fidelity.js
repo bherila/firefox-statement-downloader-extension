@@ -314,21 +314,7 @@
     return documents;
   }
 
-  // Distinct documents can share a date and type — a customer may have several
-  // "Customer Name Change" records generated the same day. Numbering them here
-  // keeps names stable across runs, which the browser's own "(1)" suffixing
-  // would not: that depends on what is already on disk.
-  function disambiguateFilenames(documents) {
-    const counts = new Map();
-    for (const document of documents) {
-      const taken = counts.get(document.filename) || 0;
-      counts.set(document.filename, taken + 1);
-      if (taken > 0) {
-        document.filename = document.filename.replace(/\.pdf$/, `-${taken + 1}.pdf`);
-      }
-    }
-    return documents;
-  }
+  const { disambiguateFilenames } = app;
 
   async function discoverDocuments(options = {}, report, controller) {
     const startDate = assertDateString(options.startDate, 'options.startDate');
@@ -378,7 +364,7 @@
       }
     }
 
-    disambiguateFilenames(documents);
+    await disambiguateFilenames(documents);
 
     notify(report, 'discovery-progress', `Found ${documents.length} Fidelity documents.`, {
       count: documents.length,

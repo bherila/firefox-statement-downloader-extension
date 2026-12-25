@@ -358,22 +358,19 @@ test('classifies the three document scopes distinctly', () => {
   assert.equal(resolveScope({ isHouseholded: false, acctNum: '99' }, index).folder, '99');
 });
 
-test('numbers colliding filenames deterministically rather than relying on the browser', () => {
+test('collision names survive reordered discovery and reserve natural filenames', async () => {
   const { disambiguateFilenames } = loadHelpers();
-
-  const documents = disambiguateFilenames([
-    { filename: 'Fidelity/Customer-Records/2017-12-08_Customer-Name-Change.pdf' },
-    { filename: 'Fidelity/Customer-Records/2017-12-08_Customer-Name-Change.pdf' },
-    { filename: 'Fidelity/Customer-Records/2017-12-08_Customer-Name-Change.pdf' },
-    { filename: 'Fidelity/Household/2017-12-31_Report.pdf' },
-  ]);
-
-  assert.deepEqual(documents.map((d) => d.filename), [
-    'Fidelity/Customer-Records/2017-12-08_Customer-Name-Change.pdf',
-    'Fidelity/Customer-Records/2017-12-08_Customer-Name-Change-2.pdf',
-    'Fidelity/Customer-Records/2017-12-08_Customer-Name-Change-3.pdf',
-    'Fidelity/Household/2017-12-31_Report.pdf',
-  ]);
+  const hash = require('node:crypto').createHash('sha256').update('a').digest('hex');
+  const natural = 'Example/report-' + hash.slice(0, 12) + '.pdf';
+  async function assignments(ids) {
+    const rows = ids.map((id) => ({ id, filename: id === 'reserved' ? natural : 'Example/report.pdf' }));
+    return Object.fromEntries((await disambiguateFilenames(rows)).map((row) => [row.id, row.filename]));
+  }
+  const names = await assignments(['a', 'b', 'c', 'reserved']);
+  assert.deepEqual(names, await assignments(['reserved', 'c', 'a', 'b']));
+  assert.equal(names.reserved, natural);
+  assert.equal(names.a, 'Example/report-' + hash.slice(0, 16) + '.pdf');
+  assert.equal(new Set(Object.values(names)).size, 4);
 });
 
 test('maps a date range onto the tax years it spans, newest first', () => {
