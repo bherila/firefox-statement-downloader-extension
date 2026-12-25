@@ -190,20 +190,19 @@ test('flags an expired session distinctly from a transient failure', async () =>
   );
 });
 
-test('numbers colliding filenames deterministically, preserving the extension', () => {
+test('collision names survive reordered discovery and reserve natural filenames', async () => {
   const { disambiguateFilenames } = loadHelpers();
-
-  const documents = disambiguateFilenames([
-    { filename: 'Wealthfront/A/Tax-Forms/2023_Form-1099.pdf' },
-    { filename: 'Wealthfront/A/Tax-Forms/2023_Form-1099.pdf' },
-    { filename: 'Wealthfront/A/Tax-Forms/2023_Form-1099.xls' },
-  ]);
-
-  assert.deepEqual(documents.map((d) => d.filename), [
-    'Wealthfront/A/Tax-Forms/2023_Form-1099.pdf',
-    'Wealthfront/A/Tax-Forms/2023_Form-1099-2.pdf',
-    'Wealthfront/A/Tax-Forms/2023_Form-1099.xls',
-  ]);
+  const hash = require('node:crypto').createHash('sha256').update('a').digest('hex');
+  const natural = 'Example/report-' + hash.slice(0, 12) + '.pdf';
+  async function assignments(ids) {
+    const rows = ids.map((id) => ({ id, filename: id === 'reserved' ? natural : 'Example/report.pdf' }));
+    return Object.fromEntries((await disambiguateFilenames(rows)).map((row) => [row.id, row.filename]));
+  }
+  const names = await assignments(['a', 'b', 'c', 'reserved']);
+  assert.deepEqual(names, await assignments(['reserved', 'c', 'a', 'b']));
+  assert.equal(names.reserved, natural);
+  assert.equal(names.a, 'Example/report-' + hash.slice(0, 16) + '.pdf');
+  assert.equal(new Set(Object.values(names)).size, 4);
 });
 
 test('only claims the Wealthfront documents page', () => {

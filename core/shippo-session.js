@@ -27,7 +27,7 @@
       if (!token) throw new Error('Reload the Shippo billing page, then try again.');
       const response = await fetcher(`${API}${path}`, {
         credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
-        headers: { Accept: 'application/json', Authorization: token, 'Shippo-API-Version': '2014-02-11' },
+        headers: { Accept: 'application/json', Authorization: token, 'Shippo-API-Version': path.includes('/adjustments') ? '2018-02-08' : '2014-02-11' },
       });
       if (!response.ok) {
         if (response.status === 401 && tokens.get(tabId) === token) tokens.delete(tabId);

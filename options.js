@@ -157,6 +157,10 @@
     if (result.sent) return `${result.sent} receipts sent.`;
     return 'Saved receipts are safe here. See the connection status for the next send.';
   }));
+  query('#export-inventory').addEventListener('click', () => run(async () => {
+    await message('exportDownloadInventory');
+    return 'Download inventory saved.';
+  }));
   query('#export').addEventListener('click', () => run(async () => {
     const { records } = await message('importSnapshot');
     const data = new TextEncoder().encode(JSON.stringify({ schema: 'fsd.source-archive.v1',

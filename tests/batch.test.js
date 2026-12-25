@@ -92,11 +92,12 @@ test('provider storage is isolated, tracks done documents, and migrates only exp
   assert.equal(await fidelity.isDone('fidelity-1'), false);
 });
 
-test('batch skips provider-completed and Firefox-history documents and downloads a URL outcome', async () => {
+test('batch skips explicit imports and verified documents and downloads a URL outcome', async () => {
   const fake = createBrowser({}, ['history.pdf']);
   const FSD = loadCore(fake);
   const storage = FSD.createProviderStorage('fidelity');
-  await storage.markDone('complete');
+  await storage.markDoneMany(['complete'], 'imported');
+  await storage.markDone('new'); // stale acceptance flag
   const downloadedByProvider = [];
   const events = [];
   const provider = {
@@ -130,7 +131,8 @@ test('batch skips provider-completed and Firefox-history documents and downloads
   assert.deepEqual(downloadedByProvider, ['new']);
   assert.deepEqual(
     plain(fake.messages.filter((message) => message.action === 'download')),
-    [{ action: 'download', url: 'https://example.test/new', filename: 'Fidelity/new.pdf' }],
+    [{ action: 'download', url: 'https://example.test/new', filename: 'Fidelity/new.pdf',
+      document: { provider: 'fidelity', id: 'new', category: 'statements', date: null, rawType: 'statements', scope: 'fidelity' } }],
   );
   assert.equal(await storage.isDone('new'), true);
   const skipped = events.filter((event) => event.type === 'document-skipped');
@@ -401,4 +403,26 @@ test('routes byte payloads to the background download handler', async () => {
   assert.deepEqual(sent.data, bytes);
   assert.equal(sent.contentType, 'application/pdf');
   assert.equal(sent.filename, 'a.pdf');
+});
+
+test('an interruption after acceptance never marks done or retries the download', async () => {
+  const fake = createBrowser();
+  const FSD = loadCore(fake);
+  let saves = 0;
+  fake.api.runtime.sendMessage = async ({ action }) => {
+    if (action === 'checkDownloaded') return { exists: false };
+    saves += 1;
+    return { ok: false, error: 'download interrupted' };
+  };
+  const summary = await FSD.runBatch({
+    provider: {
+      id: 'fidelity',
+      discoverDocuments: async () => [doc('retry-later')],
+      downloadDocument: async () => ({ data: [1] }),
+    },
+    options: { retryDelayMs: 0 },
+  });
+  assert.equal(await FSD.createProviderStorage('fidelity').isDone('retry-later'), false);
+  assert.equal(summary.failed, 1);
+  assert.equal(saves, 1);
 });

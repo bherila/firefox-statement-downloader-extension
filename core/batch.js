@@ -174,7 +174,9 @@
     if (!Array.isArray(discovered)) {
       throw new TypeError('provider.discoverDocuments must return an array');
     }
-    const documents = discovered.map((document) => namespace.normalizeDocument(provider.id, document));
+    const documents = await namespace.disambiguateFilenames(
+      discovered.map((document) => namespace.normalizeDocument(provider.id, document)),
+    );
     summary.discovered = documents.length;
     notify({
       type: 'discovery-complete',
@@ -187,55 +189,36 @@
       if (options.checkDownloadHistory === false) {
         return false;
       }
-      try {
-        const result = await root.browser.runtime.sendMessage({
-          action: 'checkDownloaded',
-          relPath: document.filename,
-        });
-        return Boolean(result && result.exists);
-      } catch (error) {
-        notify({
-          type: 'history-check-failed',
-          provider: provider.id,
-          document,
-          error: errorMessage(error),
-          message: `Could not check download history for ${document.title}; it will be attempted.`,
-        });
-        return false;
-      }
+      const result = await root.browser.runtime.sendMessage({
+        action: 'checkDownloaded', document: descriptor(document), relPath: document.filename,
+      });
+      if (typeof result?.exists !== 'boolean') throw new Error(result?.error || 'Cannot verify download history.');
+      return result.exists;
+    }
+
+    // Only stable descriptors cross the boundary. Never copy provider
+    // metadata wholesale: it can include signed URLs or an entire receipt.
+    function descriptor(document) {
+      const m = document.metadata || {};
+      return {
+        provider: provider.id, id: document.id, category: document.category, date: document.date || null,
+        rawType: m.rawType || m.claimType || m.reportType || m.docType || m.kind || document.category,
+        scope: m.acctNum || m.householdNum || m.accountId || m.keyAccountNo || (m.plan && [m.client, m.plan]) || m.profileId
+          || (provider.id === 'meritain' ? document.id.split(':').slice(0, 3).join(':') : document.account) || provider.id,
+      };
     }
 
     async function finishDownload(document, outcome) {
-      if (outcome && outcome.downloaded === true) {
-        return outcome;
-      }
-
-      // Providers whose API returns document bytes instead of a fetchable URL
-      // hand the payload to the background script, which owns the blob.
-      if (outcome && outcome.data) {
-        const dataResult = await root.browser.runtime.sendMessage({
-          action: 'downloadData',
-          data: outcome.data,
-          contentType: outcome.contentType,
-          filename: outcome.filename || document.filename,
-        });
-        if (!dataResult || dataResult.ok === false) {
-          throw new Error(dataResult && dataResult.error ? dataResult.error : 'background download failed');
-        }
-        return dataResult;
-      }
-
-      const url = typeof outcome === 'string' ? outcome : outcome && outcome.url;
-      if (typeof url !== 'string' || url.trim() === '') {
-        throw new Error('provider download outcome must contain a URL, bytes, or { downloaded: true }');
-      }
+      if (outcome?.downloaded === true) return;
+      const url = typeof outcome === 'string' ? outcome : outcome?.url;
+      if (!outcome?.data && !url) throw new Error('Provider returned no download.');
       const result = await root.browser.runtime.sendMessage({
-        action: 'download',
-        url,
-        filename: (outcome && outcome.filename) || document.filename,
+        document: descriptor(document), filename: outcome.filename || document.filename,
+        ...(outcome.data ? { action: 'downloadData', data: outcome.data, contentType: outcome.contentType }
+          : { action: 'download', url }),
       });
-      if (!result || result.ok === false) {
-        throw new Error(result && result.error ? result.error : 'background download failed');
+      if (result?.ok !== true) {
+        throw Object.assign(new Error(result?.error || 'background download failed'), { blocked: result?.blocked });
       }
       return result;
     }
@@ -248,7 +231,9 @@
         }
         try {
           const outcome = await provider.downloadDocument(document, notify, stopController);
-          return { result: await finishDownload(document, outcome) };
+          // Once handed to Firefox the outcome may be uncertain (timeout,
+          // lost reply). Retrying here can create another copy on disk.
+          return { payload: outcome };
         } catch (error) {
           lastError = error;
           if (isStopped(stopController) || (error && error.stopped)) {
@@ -285,31 +270,38 @@
         break;
       }
 
-      if (await storage.isDone(document) || await isInDownloadHistory(document)) {
-        summary.skipped += 1;
+      try {
+        // Old boolean completion flags were written at acceptance time.
+        // Only an explicit folder import can stand in for download evidence.
+        if (await storage.isImported?.(document) || await isInDownloadHistory(document)) {
+          summary.skipped += 1;
+          notify({
+            type: 'document-skipped',
+            provider: provider.id,
+            document,
+            ...progress,
+            message: `${progressLabel(progress)}: Skipped ${document.title}; it was already downloaded (${progress.remaining} remaining).`,
+          });
+          continue;
+        }
+
+        summary.attempted += 1;
         notify({
-          type: 'document-skipped',
+          type: 'download-start',
           provider: provider.id,
           document,
           ...progress,
-          message: `${progressLabel(progress)}: Skipped ${document.title}; it was already downloaded (${progress.remaining} remaining).`,
+          message: `${progressLabel(progress)}: Downloading ${document.title} (${progress.remaining} remaining)…`,
         });
-        continue;
-      }
-
-      summary.attempted += 1;
-      notify({
-        type: 'download-start',
-        provider: provider.id,
-        document,
-        ...progress,
-        message: `${progressLabel(progress)}: Downloading ${document.title} (${progress.remaining} remaining)…`,
-      });
-      try {
         const outcome = await downloadWithRetries(document, progress);
         if (outcome.stopped) {
           summary.stopped = true;
           break;
+        }
+        const saved = await finishDownload(document, outcome.payload);
+        if (saved?.skipped) {
+          summary.skipped += 1;
+          continue;
         }
         await storage.markDone(document);
         summary.downloaded += 1;

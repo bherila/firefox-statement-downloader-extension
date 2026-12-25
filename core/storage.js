@@ -77,7 +77,10 @@
         done[docId] = true;
         await save('done', done);
       },
-      async markDoneMany(documentsOrIds) {
+      async isImported(documentOrId) {
+        return (await loadDoneObject())[documentId(documentOrId)] === 'imported';
+      },
+      async markDoneMany(documentsOrIds, source = true) {
         if (!Array.isArray(documentsOrIds)) {
           throw new TypeError('documentsOrIds must be an array');
         }
@@ -86,7 +89,7 @@
         for (const documentOrId of documentsOrIds) {
           const docId = documentId(documentOrId);
           if (!Object.prototype.hasOwnProperty.call(done, docId)) added += 1;
-          done[docId] = true;
+          done[docId] = source;
         }
         if (documentsOrIds.length > 0) await save('done', done);
         return added;

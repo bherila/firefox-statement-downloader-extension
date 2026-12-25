@@ -153,7 +153,47 @@
     return document;
   }
 
+  function pathKey(path) {
+    return path.replaceAll('\\', '/').normalize('NFC').toLowerCase();
+  }
+
+  async function identityPath(filename, id, length = 12) {
+    const hash = await root.crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+    const suffix = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    return filename.replace(/(\.[^./]+)?$/, '-' + suffix.slice(0, length) + '$1');
+  }
+
+  // Reserve every natural name first. Suffix every member of a collision
+  // group, so no document wins the plain name by arriving first.
+  async function disambiguateFilenames(documents) {
+    const groups = new Map();
+    for (const doc of documents) {
+      const key = pathKey(doc.filename);
+      if (!groups.has(key)) groups.set(key, new Map());
+      groups.get(key).set(String(doc.id), doc.filename);
+    }
+    const used = new Set(groups.keys());
+    for (const key of [...groups.keys()].sort()) {
+      const group = groups.get(key);
+      if (group.size < 2) continue;
+      for (const id of [...group.keys()].sort()) {
+        let length = 12;
+        let name;
+        do {
+          if (length > 64) throw new Error('Cannot allocate a unique filename.');
+          name = await identityPath(group.get(id), id, length);
+          length += 4;
+        } while (used.has(pathKey(name)));
+        used.add(pathKey(name));
+        group.set(id, name);
+      }
+    }
+    for (const doc of documents) doc.filename = groups.get(pathKey(doc.filename)).get(String(doc.id));
+    return documents;
+  }
+
   Object.assign(namespace, {
+    pathKey, identityPath, disambiguateFilenames,
     amz,
     doordash,
     sleep,

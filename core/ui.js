@@ -303,6 +303,8 @@
       controls.addEventListener('change', invalidatePreview);
       drawer.shadow.querySelector('[data-action="stop"]').addEventListener('click', () => controller && controller.stop());
       drawer.shadow.querySelector('[data-action="reset"]').addEventListener('click', async () => {
+        if (!root.confirm('Clear this provider’s progress and download inventory? Files stay on disk. Future downloads may create additional copies.')) return;
+        await root.browser.runtime.sendMessage({ action: 'resetDownloadInventory', provider: provider.id });
         await FSD.createProviderStorage(provider.id).clearDone();
         report('Saved download progress was reset.');
       });
