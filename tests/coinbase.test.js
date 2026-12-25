@@ -214,3 +214,15 @@ test('generates, polls, and downloads using the normalized descriptor', async ()
     filename: 'CoinbaseProStatements/fill/2024-02.pdf',
   });
 });
+
+test('monthly reports stay scoped to the profile present during discovery', async () => {
+  const { provider, data } = installProvider({ stored: {
+    'fsd:coinbase:template': { email: 'sample@example.test', profile_id: 'first' },
+  } });
+  const options = { startYear: 2025, startMonth: 1, endYear: 2025, endMonth: 1, wantAccount: true, wantFills: false };
+  const [first] = await provider.discoverDocuments(options);
+  data['fsd:coinbase:template'].profile_id = 'second';
+  const [second] = await provider.discoverDocuments(options);
+  assert.notEqual(first.id, second.id);
+  await assert.rejects(provider.downloadDocument(first), /profile changed/);
+});

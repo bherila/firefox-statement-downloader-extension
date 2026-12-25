@@ -92,11 +92,12 @@ test('provider storage is isolated, tracks done documents, and migrates only exp
   assert.equal(await fidelity.isDone('fidelity-1'), false);
 });
 
-test('batch skips provider-completed and Firefox-history documents and downloads a URL outcome', async () => {
+test('batch skips explicit imports and verified documents and downloads a URL outcome', async () => {
   const fake = createBrowser({}, ['history.pdf']);
   const FSD = loadCore(fake);
   const storage = FSD.createProviderStorage('fidelity');
-  await storage.markDone('complete');
+  await storage.markDoneMany(['complete'], 'imported');
+  await storage.markDone('new'); // stale acceptance flag
   const downloadedByProvider = [];
   const events = [];
   const provider = {

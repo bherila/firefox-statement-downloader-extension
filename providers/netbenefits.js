@@ -329,7 +329,7 @@
     const documents = [];
     for (const period of periodsInRange(startDate, endDate, granularity)) {
       documents.push({
-        id: `${context.sodPlan}-STMT-${period.label}`,
+        id: `${context.sodClientId}:${context.sodPlan}:STMT:${period.start}:${period.end}`,
         title: `${period.label} statement`,
         category: 'STATEMENT',
         date: period.end,
@@ -344,13 +344,13 @@
         const start = year === Number(startDate.slice(0, 4)) ? startDate : `${year}-01-01`;
         const end = year === Number(endDate.slice(0, 4)) ? endDate : `${year}-12-31`;
         documents.push({
-          id: `${context.sodPlan}-TXN-${year}`,
+          id: `${context.sodClientId}:${context.sodPlan}:TXN:${start}:${end}`,
           title: `${year} transactions`,
           category: 'TRANSACTIONS',
           date: end,
           account: context.planName || context.sodPlan,
           filename: `NetBenefits/${folder}/${TXN_FOLDER}/${year}_Transactions.csv`,
-          metadata: { kind: 'transactions', period: { start, end, label: String(year) }, plan: context.sodPlan },
+          metadata: { kind: 'transactions', period: { start, end, label: String(year) }, plan: context.sodPlan, client: context.sodClientId },
         });
       }
     }
@@ -435,6 +435,10 @@
       throw new Error('Invalid NetBenefits document descriptor');
     }
     if (isStopped(controller)) throw cancellationError(controller);
+    const current = requirePlanContext();
+    if (metadata.client !== current.sodClientId || metadata.plan !== current.sodPlan) {
+      throw Object.assign(new Error('NetBenefits plan changed. Find documents again.'), { sessionExpired: true });
+    }
     return metadata.kind === 'transactions'
       ? downloadTransactions(document_)
       : downloadStatement(document_, options);

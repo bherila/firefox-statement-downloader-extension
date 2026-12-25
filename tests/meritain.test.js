@@ -187,22 +187,19 @@ test('rejects a short claims page that disagrees with the reported total', async
   );
 });
 
-test('reserves generated filenames when disambiguating collisions', () => {
+test('collision names survive reordered discovery and reserve natural filenames', async () => {
   const { disambiguateFilenames } = loadProvider().helpers;
-  const documents = [
-    { filename: 'Acct.EOB.Meritain/EOB_CLAIM.pdf' },
-    { filename: 'Acct.EOB.Meritain/EOB_CLAIM.pdf' },
-    { filename: 'Acct.EOB.Meritain/EOB_CLAIM-2.pdf' },
-  ];
-
-  assert.deepEqual(
-    disambiguateFilenames(documents).map((document) => document.filename),
-    [
-      'Acct.EOB.Meritain/EOB_CLAIM.pdf',
-      'Acct.EOB.Meritain/EOB_CLAIM-3.pdf',
-      'Acct.EOB.Meritain/EOB_CLAIM-2.pdf',
-    ],
-  );
+  const hash = require('node:crypto').createHash('sha256').update('a').digest('hex');
+  const natural = 'Example/report-' + hash.slice(0, 12) + '.pdf';
+  async function assignments(ids) {
+    const rows = ids.map((id) => ({ id, filename: id === 'reserved' ? natural : 'Example/report.pdf' }));
+    return Object.fromEntries((await disambiguateFilenames(rows)).map((row) => [row.id, row.filename]));
+  }
+  const names = await assignments(['a', 'b', 'c', 'reserved']);
+  assert.deepEqual(names, await assignments(['reserved', 'c', 'a', 'b']));
+  assert.equal(names.reserved, natural);
+  assert.equal(names.a, 'Example/report-' + hash.slice(0, 16) + '.pdf');
+  assert.equal(new Set(Object.values(names)).size, 4);
 });
 
 test('imports existing EOB filenames and seeds matching completion state', async () => {

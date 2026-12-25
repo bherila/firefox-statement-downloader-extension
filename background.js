@@ -186,6 +186,67 @@ function waitForDownload(id) {
   });
 }
 
+const activeSaves = new Set();
+
+function matchesPath(item, filename) {
+  const { pathKey } = globalThis.FinancialStatementDownloader;
+  return pathKey('/' + item.filename).endsWith('/' + pathKey(filename));
+}
+
+async function historyFor(filename) {
+  const basename = filename.split('/').pop();
+  const items = await browser.downloads.search({ filenameRegex: escapeRegExp(basename) + '$' });
+  return items.filter((item) => matchesPath(item, filename));
+}
+
+async function planDownload(document, requested) {
+  const { inventory, identityPath, pathKey } = globalThis.FinancialStatementDownloader;
+  const entries = await inventory.read(document.provider);
+  const entry = entries.find((row) => row.id === document.id);
+  const filename = entry?.path || requested;
+  const history = await historyFor(filename);
+  if (entry) {
+    // Firefox can assign new ids after a restart. Check the original start
+    // time and size as well as the relative path before trusting history.
+    const original = history.find((item) => entry.startedAt
+      ? item.startTime === entry.startedAt : item.id === entry.downloadId);
+    if (!original) throw new Error('Download history is missing. Check the archive before resetting progress.');
+    if (original.exists !== false && original.state === 'complete' && original.fileSize === entry.byteLength
+        && /^[a-f0-9]{64}$/.test(entry.sha256)) return { exists: true, filename };
+  }
+  const occupied = (name, items) => activeSaves.has(pathKey(name))
+    || entries.some((other) => other.id !== document.id && pathKey(other.path) === pathKey(name))
+    || items.some((item) => item.state === 'in_progress' || (item.state === 'complete' && item.exists !== false));
+  if (!occupied(filename, history)) return { exists: false, filename };
+  if (!entry) {
+    const alternate = await identityPath(filename, document.id);
+    if (!occupied(alternate, await historyFor(alternate))) return { exists: false, filename: alternate };
+  }
+  throw new Error('Download path occupied. Check the archive before trying again.');
+}
+
+async function saveOnce(message, sender) {
+  if (!message.document) return saveDownload(message, sender);
+  const { pathKey } = globalThis.FinancialStatementDownloader;
+  const identity = JSON.stringify([message.document.provider, message.document.id]);
+  if (activeSaves.has(identity)) throw new Error('Document is already downloading.');
+  activeSaves.add(identity);
+  try {
+    const plan = await planDownload(message.document, message.filename);
+    if (plan.exists) return { ok: true, skipped: true };
+    const path = pathKey(plan.filename);
+    if (activeSaves.has(path)) throw new Error('Download path in use.');
+    activeSaves.add(path);
+    try {
+      return await saveDownload({ ...message, filename: plan.filename }, sender);
+    } finally {
+      activeSaves.delete(path);
+    }
+  } finally {
+    activeSaves.delete(identity);
+  }
+}
+
 // Read the provider response once. Hash and save the same buffer instead
 // of making a second request that may return different bytes.
 async function reportBytes(message, sender) {
@@ -230,6 +291,11 @@ async function saveDownload(message, sender) {
     });
     const item = await waitForDownload(downloadId);
     if (document) {
+      // Firefox can still resolve an unseen on-disk conflict after preflight.
+      // Never claim the requested path when it chose a copy suffix.
+      if (!matchesPath(item, filename)) {
+        throw new Error('Firefox saved a different name. Check Downloads before retrying.');
+      }
       if (item.fileSize >= 0 && item.fileSize !== bytes.length) throw new Error('Downloaded size changed.');
       await globalThis.FinancialStatementDownloader.inventory.record(document, filename, bytes, item);
     }
@@ -245,7 +311,7 @@ browser.runtime.onMessage.addListener((message, sender = {}) => {
   }
 
   if (message.action === 'download' || message.action === 'downloadData') {
-    return saveDownload(message, sender).catch((error) => ({
+    return saveOnce(message, sender).catch((error) => ({
       ok: false, error: String(error), blocked: message.action === 'download',
     }));
   }
@@ -260,10 +326,13 @@ browser.runtime.onMessage.addListener((message, sender = {}) => {
   }
 
   if (message.action === 'checkDownloaded') {
-    const pattern = `${escapeRegExp(message.relPath)}$`;
-    return browser.downloads.search({ filenameRegex: pattern, state: 'complete' })
-      .then((results) => ({ exists: results.length > 0 }))
-      .catch(() => ({ exists: false }));
+    return planDownload(message.document, message.relPath)
+      .catch((error) => ({ error: String(error) }));
+  }
+
+  if (message.action === 'resetDownloadInventory') {
+    return globalThis.FinancialStatementDownloader.inventory.reset(message.provider)
+      .then(() => ({ ok: true }));
   }
 
   if (message.action === 'startDownloadWatch') {

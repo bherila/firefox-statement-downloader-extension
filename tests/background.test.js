@@ -258,6 +258,7 @@ function downloadHarness(t) {
   const revoke = t.mock.method(URL, 'revokeObjectURL');
   return {
     stored: captured.stored,
+    messages: captured.messages,
     start: (extra = {}) => captured.messages({ action: 'downloadData', data: [37, 80, 68, 70, 45], filename: 'sample.pdf', ...extra }),
     async change(next, path = filename) {
       state = next;
@@ -341,4 +342,60 @@ test('inventory serializes concurrent writes, replaces a retry and preserves unk
   stored['fsd:etrade:manifest'] = { schema: 'future' };
   await assert.rejects(save('a', 4), /Unsupported/);
   assert.equal(stored['fsd:etrade:manifest'].schema, 'future');
+});
+
+test('a matching name alone never proves identity and a lost history record is reported', async (t) => {
+  const h = downloadHarness(t);
+  const document = { provider: 'fidelity', id: 'a', category: 'STMT' };
+  const check = () => h.messages({ action: 'checkDownloaded', document, relPath: 'sample.pdf' });
+  await h.change('complete');
+  const search = global.browser.downloads.search;
+  global.browser.downloads.search = async (query) => query.id ? search(query) : search({ id: 1 });
+  assert.equal((await check()).exists, false);
+  global.browser.downloads.search = search;
+  assert.equal((await h.start({ document })).ok, true);
+  global.browser.downloads.search = async () => search({ id: 1 });
+  assert.equal((await check()).exists, true);
+  global.browser.downloads.search = async () => [{ id: 1, filename: '/Downloads/sample.pdf', state: 'complete', exists: false }];
+  assert.equal((await check()).exists, false);
+  global.browser.downloads.search = async () => [];
+  assert.match((await check()).error, /history/i);
+});
+
+test('Firefox changing the path after a race is visible and never recorded as canonical', async (t) => {
+  const h = downloadHarness(t);
+  await h.change('complete', '/Downloads/sample (1).pdf');
+  const result = await h.start({ document: { provider: 'fidelity', id: 'a' } });
+  assert.match(result.error, /different name/);
+  assert.deepEqual(h.stored, {});
+});
+
+test('occupied natural and alternate paths stop before fetching, even after resetting progress', async (t) => {
+  const h = downloadHarness(t);
+  const document = { provider: 'wealthfront', id: 'report' };
+  const alternate = await global.FinancialStatementDownloader.identityPath('sample.pdf', document.id);
+  const fetch = t.mock.method(global, 'fetch', async () => new Response('%PDF-'));
+  global.browser.downloads.search = async () => ['sample.pdf', alternate].map((filename) => ({
+    state: 'complete', exists: true, filename: '/Downloads/' + filename,
+  }));
+  const result = await h.messages({ action: 'download', url: 'https://www.wealthfront.com/documents/sample',
+    document, filename: 'sample.pdf' }, { url: 'https://www.wealthfront.com/documents' });
+  assert.match(result.error, /occupied/);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('only a matching authenticated origin may supply report bytes, without a second fetch', async (t) => {
+  const h = downloadHarness(t);
+  const fetch = t.mock.method(global, 'fetch', async () => new Response('%PDF-'));
+  await h.change('complete');
+  const message = { action: 'download', url: 'https://www.wealthfront.com/documents/sample',
+    filename: 'sample.pdf', document: { provider: 'wealthfront', id: 'doc', scope: 'example' } };
+  const wrong = await h.messages(message, { url: 'https://example.test/' });
+  assert.equal(wrong.ok, false);
+  assert.equal(fetch.mock.callCount(), 0);
+  const saved = await h.messages(message, { url: 'https://www.wealthfront.com/documents' });
+  assert.equal(saved.ok, true);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls[0].arguments[1].credentials, 'include');
+  assert.doesNotMatch(JSON.stringify(h.stored), /https:/);
 });

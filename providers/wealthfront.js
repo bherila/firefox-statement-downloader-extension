@@ -198,17 +198,7 @@
     return document.date >= startDate && document.date <= endDate;
   }
 
-  function disambiguateFilenames(documents) {
-    const counts = new Map();
-    for (const document of documents) {
-      const taken = counts.get(document.filename) || 0;
-      counts.set(document.filename, taken + 1);
-      if (taken > 0) {
-        document.filename = document.filename.replace(/(\.[a-z0-9]+)$/i, `-${taken + 1}$1`);
-      }
-    }
-    return documents;
-  }
+  const { disambiguateFilenames } = app;
 
   async function discoverDocuments(options = {}, report, controller) {
     const startDate = assertDateString(options.startDate, 'options.startDate');
@@ -254,7 +244,7 @@
 
     const filtered = documents.filter((document) => withinRange(document, startDate, endDate));
     filtered.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-    disambiguateFilenames(filtered);
+    await disambiguateFilenames(filtered);
 
     notify(report, 'discovery-progress', `Found ${filtered.length} Wealthfront documents.`, {
       count: filtered.length,
@@ -267,8 +257,7 @@
     if (!document || document.provider !== PROVIDER_ID || !metadata || !metadata.url) {
       throw new Error('Invalid Wealthfront document descriptor');
     }
-    // Wealthfront serves documents directly at a stable authenticated URL, so
-    // the download goes straight to the browser without buffering bytes.
+    // The background reads this authenticated URL once for the local save and checksum.
     return { url: metadata.url, filename: document.filename };
   }
 
