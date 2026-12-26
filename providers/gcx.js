@@ -49,7 +49,8 @@
   }
 
   function readOrder(order, links) {
-    if (!/^Delivered Digitally$/i.test(text(order.querySelector('section.delivered')))) return null;
+    const delivery = /^(?:(\d+) Item\(s\) )?Delivered Digitally$/i.exec(text(order.querySelector('section.delivered')));
+    if (!delivery) return null;
     const rows = [...order.querySelectorAll('.orderSummary__row')];
     const value = (label) => text(rows.find((row) => text(row.querySelector('.orderSummary__feature')) === label)?.querySelector('.orderSummary__value'));
     const id = value('ORDER NUMBER:');
@@ -61,6 +62,7 @@
     const cards = order.querySelectorAll('.orderDetails .cardDetails');
     const headings = order.querySelectorAll('.orderDetails .orderDetails__heading');
     if (!cards.length || cards.length !== Number(text(count)) || headings.length !== cards.length || cards.length > 500) throw unreadable();
+    if (delivery[1] !== undefined && Number(delivery[1]) !== cards.length) throw unreadable();
     const items = [...cards].map((card, index) => item(card, headings[index]));
     const subtotal = items.reduce((sum, card) => sum + card.line_total_cents, 0);
     const charges = [{ label: 'Gift cards', amount_cents: subtotal }];

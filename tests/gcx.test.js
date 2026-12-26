@@ -61,6 +61,23 @@ test('only delivered orders, at face value distinct from cost, dated balance and
   assert.doesNotMatch(JSON.stringify(receipt), /PRIVATE|XXXX|private/);
 });
 
+test('a counted digital delivery must cover every card in the order', async () => {
+  const counted = (n) => order().replace('Delivered Digitally', `<strong>${n}</strong> Item(s)\n<strong>Delivered Digitally</strong>`);
+  const pair = counted(2).replace('<strong>1</strong>', '<strong>2</strong>').replace(card, card + card);
+  for (const [source, expected] of [[counted(1), 1], [pair, 2]]) {
+    const result = await harness(source).list();
+    assert.equal(result.left, 0);
+    assert.equal(result.receipts[0].entry.items.length, expected);
+  }
+  await assert.rejects(harness(counted(2)).list(), /incomplete/);
+  await assert.rejects(harness(pair.replace('2</strong> Item(s)', '1</strong> Item(s)')).list(), /incomplete/);
+  for (const status of ['Not Delivered Digitally', 'Pending', 'Delivered Digitally (partial)']) {
+    const result = await harness(counted(1).replace('Delivered Digitally', status)).list();
+    assert.equal(result.receipts.length, 0);
+    assert.equal(result.left, 1);
+  }
+});
+
 test('links require opt-in and an unmasked number never supplies even a suffix', async () => {
   const { provider, document, list } = harness(order().replace('XXXXXXXXXXXXA123', 'EXAMPLEUNMASKED'));
   provider.renderControls(document.body);
