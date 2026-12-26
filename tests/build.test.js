@@ -26,7 +26,9 @@ test('manifest template expands exact narrow origins without widening permission
   const manifest = buildManifest();
   assert.deepEqual(manifest.permissions, expectedPermissions);
   assert.equal(manifest.optional_permissions, undefined);
-  assert.deepEqual(manifest.content_scripts[0].matches.slice(8), [
+  assert.equal(manifest.content_scripts[0].matches[8], 'https://gcx.app/my_orders*');
+  assert.equal(manifest.content_scripts[0].matches[9], 'https://gcx.app/my_raise_cash*');
+  assert.deepEqual(manifest.content_scripts[0].matches.slice(10), [
     '/gp/css/order-history*', '/your-orders/*', '/fopo/order-details*',
     '/uff/your-account/order-details*', '/gc/balance*', '/gp/css/gc/balance*',
   ].map((route) => `${amz.origin}${route}`));

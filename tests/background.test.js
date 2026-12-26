@@ -399,3 +399,30 @@ test('only a matching authenticated origin may supply report bytes, without a se
   assert.equal(fetch.mock.calls[0].arguments[1].credentials, 'include');
   assert.doesNotMatch(JSON.stringify(h.stored), /https:/);
 });
+
+for (const [key, category] of [['gcx', 'Receipts'], ['gcxCash', 'gift-card-balance']]) {
+  test('GCX inventory supports history, JSON downloads, private export and reset for ' + key, async (t) => {
+    const h = downloadHarness(t);
+    delete require.cache[require.resolve('../providers/gcx.js')];
+    require('../providers/gcx.js');
+    const { providers, inventory } = global.FinancialStatementDownloader;
+    const provider = providers[key].id;
+    const document = { provider, category, id: 'EXAMPLEORDERABC', scope: 'private-account' };
+    const filename = 'GCX/EXAMPLEORDERABC.json';
+    const check = () => h.messages({ action: 'checkDownloaded', document, relPath: filename });
+    assert.deepEqual(await check(), { exists: false, filename });
+    await h.change('complete', '/Downloads/' + filename);
+    const save = () => h.start({ document, filename, data: Array.from(new TextEncoder().encode('[123]')), contentType: 'application/json' });
+    assert.equal((await save()).ok, true);
+    const search = global.browser.downloads.search;
+    global.browser.downloads.search = () => search({ id: 1 });
+    assert.equal((await check()).exists, true);
+    assert.equal((await save()).skipped, true);
+    const exported = await inventory.exportManifest();
+    assert.equal(exported.entries[0].category, category);
+    assert.doesNotMatch(JSON.stringify(exported), /EXAMPLEORDERABC|private-account/);
+    assert.equal((await h.messages({ action: 'resetDownloadInventory', provider })).ok, true);
+    assert.deepEqual(await inventory.read(provider), []);
+    await assert.rejects(inventory.read('unknown'), /Unknown download provider/);
+  });
+}

@@ -2,7 +2,7 @@
   'use strict';
 
   const schema = 'fsd.downloads.v1';
-  const providers = ['amz', 'amz-gift-cards', 'coinbase', 'doordash', 'etrade', 'fidelity', 'meritain', 'netbenefits', 'shippo', 'wealthfront'];
+  const providers = ['amz', 'amz-gift-cards', 'coinbase', 'doordash', 'etrade', 'fidelity', 'gcx', 'gcx-cash', 'meritain', 'netbenefits', 'shippo', 'wealthfront'];
   const categories = new Set(['STMT', 'TC', 'AR', 'AC', 'TAX', 'EOB', 'STATEMENTS', 'CONFIRM', 'STATEMENT',
     'TRANSACTIONS', 'gift-card-balance', 'receipt', 'Receipts', 'Invoices', 'statements', 'trade-confirmations', 'ClientStatements',
     'TradeConfirmations', 'TaxDocuments', 'GeneralCorrespondence']);

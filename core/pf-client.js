@@ -248,6 +248,12 @@
       return results;
     }
 
+    async function importCashSnapshot(reference) {
+      const answer = await post('/finance/gift-card-snapshot-imports', { staged_reference: reference, apply: true });
+      if (answer?.mode !== 'applied' || answer.status !== 'received') throw new Error('pf did not confirm the balance page.');
+      return { duplicate: answer.duplicate === true };
+    }
+
     async function preview(stagedReference, hints = []) {
       const file = { staged_reference: stagedReference, ...(hints.length ? { accounts: hints } : {}) };
       const result = (await post('/finance/statement-imports/preview', { files: [file] }))?.previews?.[0];
@@ -271,7 +277,7 @@
     const linkPrintedNumber = (previewId, block, accountId) => post('/finance/statement-account-links',
       { preview_id: previewId, block, account_id: accountId, apply: true });
 
-    return { connect, disconnect, connected: () => tokens !== null, accounts, compare, upload, tickets, put, compareReceipts, importReceipts, preview, apply, queue, linkSiteAccount, linkPrintedNumber };
+    return { connect, disconnect, connected: () => tokens !== null, accounts, compare, upload, tickets, put, compareReceipts, importReceipts, importCashSnapshot, preview, apply, queue, linkSiteAccount, linkPrintedNumber };
   }
 
   FSD.pfClient = { ORIGIN, CLIENT_KEY, createPfClient };

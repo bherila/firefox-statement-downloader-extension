@@ -172,3 +172,17 @@ test('several files share one ticket request, and none carries the access token'
   assert.equal(requests.filter((request) => request.url.endsWith('/tickets')).length, 1);
   await assert.rejects(client.compareReceipts('doordash.com', ['1']), /does not support/);
 });
+
+test('a GCX Cash page needs a confirmed snapshot import', async () => {
+  let accepted = false;
+  const { client } = harness({ respond({ url, method, body }) {
+    if (!url.endsWith('/finance/gift-card-snapshot-imports')) return null;
+    assert.equal(method, 'POST');
+    assert.deepEqual(JSON.parse(body), { staged_reference: 'stg_example', apply: true });
+    return accepted ? [201, { mode: 'applied', status: 'received', duplicate: false }] : [200, { mode: 'dry-run', status: 'ready' }];
+  } });
+  await client.connect();
+  await assert.rejects(client.importCashSnapshot('stg_example'), /did not confirm/);
+  accepted = true;
+  assert.equal((await client.importCashSnapshot('stg_example')).duplicate, false);
+});

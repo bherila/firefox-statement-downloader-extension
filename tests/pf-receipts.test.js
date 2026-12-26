@@ -115,6 +115,9 @@ test('a page can send only its own site’s receipts', async () => {
   await assert.rejects(importReceipts({}, 'goshippo.com', [{ marketplace: 'goshippo.com', order_id: '../1' }], now), /another site/);
   await assert.rejects(importReceipts({}, 'goshippo.com', Array(11).fill({ marketplace: 'goshippo.com', order_id: '1' }), now), /between one and ten/);
   const at = (url, extra = {}) => marketplaceOf({ tab: { id: 1 }, frameId: 0, url, ...extra });
+  assert.equal(at('https://gcx.app/my_orders?page=2'), 'gcx.app');
+  assert.equal(at('https://gcx.app/my_orders/EXAMPLEORDERABC'), null);
+  assert.equal(at('https://gcx.app/my_raise_cash'), null);
   assert.equal(at('https://www.doordash.com/orders'), 'doordash.com');
   assert.equal(at('https://apps.goshippo.com/settings/account/billing?tab=1'), 'goshippo.com');
   // The sites change pages without loading a new one, so any of their pages can be the sender's address.
@@ -122,4 +125,20 @@ test('a page can send only its own site’s receipts', async () => {
   assert.equal(at('http://www.doordash.com/orders'), null);
   assert.equal(at('https://www.doordash.com.example.test/orders'), null);
   assert.equal(at('https://www.doordash.com/orders', { frameId: 1 }), null);
+});
+
+test('cash pages use the separate staged evidence endpoint, without receipt writes', async () => {
+  const { importGcxCash } = background();
+  const snapshot = { schema: 'gcx.cash.v1', marketplace: 'gcx.app', balance_cents: 0, activities: [] };
+  await assert.rejects(importGcxCash({}, { ...snapshot, marketplace: 'example.test' }), /Expected/);
+  const client = {
+    async upload(bytes, filename, purpose) {
+      assert.equal(purpose, 'finance_import');
+      assert.equal(filename, 'gcx-cash.json');
+      assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)), snapshot);
+      return 'staged';
+    },
+    async importCashSnapshot(reference) { assert.equal(reference, 'staged'); return { duplicate: true }; },
+  };
+  assert.equal((await importGcxCash(client, snapshot)).duplicate, true);
 });
