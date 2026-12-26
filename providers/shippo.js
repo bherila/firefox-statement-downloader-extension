@@ -70,6 +70,7 @@
     const items = [];
     let labels = 0;
     let other = 0;
+    let negativeOther = 0;
     for (const line of lines) {
       const amount = cents(line.amount);
       if (amount === null) {
@@ -78,18 +79,31 @@
       }
       const isLabel = line.invoice_item_type === 'LABEL_PAYMENT';
       if (isLabel) labels += amount;
-      else other += amount;
+      else {
+        other += amount;
+        if (amount < 0) negativeOther += amount;
+      }
       const service = [text(line.provider_name, 100), text(line.servicelevel_name, 200)].filter(Boolean).join(' ');
       const tracking = text(line.tracking_number, 100);
       items.push({ title: service ? `${service}${isLabel ? ' label' : ''}` : text(line.description, 300) || 'Shippo charge',
         detail: tracking ? `Tracking ${tracking}` : null, quantity: 1, quantity_unit: 'each', unit_price_cents: amount, line_total_cents: amount });
     }
+    const total = cents(invoice.total_amount);
+    const gross = cents(invoice.charge_total);
+    const credit = cents(invoice.credit_applied_total);
+    const adjustmentTotal = cents(invoice.total_adjustment_amount ?? 0);
+    const tax = cents(invoice.tax ?? 0);
+    // A credit can also appear among the items. Keep the item detail, but count
+    // it only under Credit applied when both invoice totals confirm the overlap.
+    if (!warnings.length && credit !== null && credit < 0 && negativeOther === credit
+      && gross !== null && labels + other === gross + credit
+      && adjustmentTotal !== null && tax !== null && gross + credit + adjustmentTotal + tax === total) {
+      other -= credit;
+    }
     const charges = [];
     if (labels) charges.push({ label: 'Shipping labels', amount_cents: labels });
     if (other) charges.push({ label: 'Other charges', amount_cents: other });
-    // Shippo reports credits as negative amounts already.
-    for (const [label, value] of [['Adjustments', invoice.total_adjustment_amount], ['Credit applied', invoice.credit_applied_total], ['Tax', invoice.tax]]) {
-      const amount = cents(value);
+    for (const [label, amount] of [['Adjustments', adjustmentTotal], ['Credit applied', credit], ['Tax', tax]]) {
       if (amount) charges.push({ label, amount_cents: amount });
     }
     for (const adjustment of adjustments) {
@@ -97,7 +111,6 @@
       if (amount !== null) items.push({ title: text(adjustment.description, 300) || 'Label adjustment', detail: text(adjustment.tracking_number, 100) ? `Tracking ${text(adjustment.tracking_number, 100)}` : null,
         quantity: 1, quantity_unit: 'each', unit_price_cents: amount, line_total_cents: amount });
     }
-    const total = cents(invoice.total_amount);
     if (total === null) warnings.push('order_total_missing');
     else if (charges.reduce((sum, charge) => sum + charge.amount_cents, 0) !== total) warnings.push('charges_total_mismatch');
     if (!items.length || items.length > MAX_ITEMS) warnings.push('unparsed_items');
