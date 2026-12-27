@@ -104,11 +104,36 @@ test('GCX Cash is visible-page evidence only and descriptions never leave the br
   assert.equal(cashSnapshot(document).activities.length, 0);
   const table = document.querySelector('table');
   table.innerHTML += '<tr><td>01/05/26</td><td>EXAMPLEORDERABC</td><td>Redeemed PRIVATE</td><td>—</td><td>-$2.50</td></tr>';
+  table.innerHTML += '<tr><td>01/04/26</td><td>000ABC1234</td><td>Earned</td><td>—</td><td>$1.00</td></tr>';
   const snapshot = cashSnapshot(document);
+  assert.equal(snapshot.activities[1].order_ids[0], '000ABC1234');
   assert.equal(snapshot.balance_cents, 0);
   assert.equal(snapshot.activities[0].amount_cents, -250);
   assert.equal(snapshot.activities[0].activity_type, 'redemption');
   assert.doesNotMatch(JSON.stringify(snapshot), /PRIVATE/);
   table.innerHTML += '<tr><td>unknown</td></tr>';
   assert.throws(() => cashSnapshot(document), /Could not read/);
+});
+
+test('legacy orders preserve leading zeros, exact links and checkout credits without discounting rewards', async () => {
+  const id = '000ABC1234';
+  const source = order(id).replace('You Saved:', 'You Earned:');
+  const { list, provider, document } = harness(source + order());
+  provider.renderControls(document.body);
+  document.querySelector('input').checked = true;
+  const { receipts } = await list();
+  assert.equal(receipts.length, 2);
+  const legacy = receipts[0].entry;
+  assert.equal(legacy.order_id, id);
+  assert.equal(legacy.source_url, PAGE + '/' + id);
+  assert.equal(legacy.items[0].line_total_cents, 2500);
+  assert.equal(legacy.charges[1].amount_cents, -200);
+  assert.equal(legacy.total_cents, 2300);
+  assert.equal((await harness(order(id)).list()).receipts[0].entry.source_url, PAGE);
+  for (const bad of [order(id).replace('/my_orders/' + id, '/my_orders/' + ID),
+    source.replace('You Earned:', 'Unknown:'), source.replace('$2.50', 'invalid'),
+    source.replace('You Earned:', 'You Saved:<div class="right">invalid</div></div><div class="cardDetails__row">You Earned:'),
+    ...[9, 11, 12, 13, 14, 16].map((n) => order('A'.repeat(n)))]) {
+    await assert.rejects(harness(bad).list(), /GCX/);
+  }
 });

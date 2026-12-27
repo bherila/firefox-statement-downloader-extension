@@ -182,8 +182,11 @@
   async function importReceipts(client, marketplace, receipts, call = withinLimits) {
     if (!Array.isArray(receipts) || !receipts.length || receipts.length > MAX_RECEIPTS) throw new Error('Send between one and ten receipts.');
     const files = receipts.map((receipt) => {
-      const idPattern = marketplace === 'gcx.app' ? /^[A-Z0-9]{15}$/ : /^[a-z0-9]{1,64}$/;
-      if (receipt?.marketplace !== marketplace || !idPattern.test(String(receipt.order_id))) throw new Error('A receipt is from another site.');
+      const id = receipt?.order_id;
+      const validId = marketplace === 'gcx.app'
+        ? typeof id === 'string' && /^[A-Z0-9]{10}(?:[A-Z0-9]{5})?$/.test(id)
+        : /^[a-z0-9]{1,64}$/.test(String(id));
+      if (receipt?.marketplace !== marketplace || !validId) throw new Error('A receipt is from another site.');
       // The same bytes the browsing queue sends, so pf recognizes a receipt it already has.
       const bytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2));
       if (bytes.length > MAX_RECEIPT_BYTES) throw new Error('A receipt is larger than pf accepts.');
