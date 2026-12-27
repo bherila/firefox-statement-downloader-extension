@@ -4,6 +4,7 @@
   const app = root.FinancialStatementDownloader = root.FinancialStatementDownloader || {};
   app.providers = app.providers || {};
   const PAGE = 'https://gcx.app/my_orders';
+  const ORDER_ID = /^[A-Z0-9]{10}(?:[A-Z0-9]{5})?$/;
   const text = (node) => (node?.textContent || '').trim().replace(/\s+/g, ' ');
   const unreadable = () => new Error('GCX order history changed or is incomplete. Check My Orders before trying again.');
 
@@ -27,18 +28,28 @@
     if (!merchant || merchant.length > 150 || /[<>]|https?:|[A-Z\d]{12,}/.test(merchant)) throw unreadable();
     let face = null;
     let saved = null;
+    let earned = null;
     let balance = null;
     let asOf = null;
     for (const row of card.querySelectorAll('.cardDetails__savings .cardDetails__row')) {
       const amount = cents(text(row.querySelector('.right')));
       if (/^Card Value:/i.test(text(row))) face = amount;
-      if (/^You Saved:/i.test(text(row))) saved = amount;
+      if (/^You Saved:/i.test(text(row))) {
+        if (amount === null || saved !== null) throw unreadable();
+        saved = amount;
+      }
+      if (/^You Earned:/i.test(text(row))) {
+        if (amount === null || earned !== null) throw unreadable();
+        earned = amount;
+      }
       const when = /^Balance as of\s*([\d/]+):/i.exec(text(row));
       if (when && amount !== null && date(when[1])) {
         balance = amount;
         asOf = date(when[1]);
       }
     }
+    // Earned rewards are separate from the price paid. Keep any checkout adjustment at order level.
+    if (saved === null && earned !== null) saved = 0;
     if (!face || saved === null || saved > face) throw unreadable();
     // Only an already masked suffix. Never trim an unmasked value into a suffix.
     const masked = /^X{4,}([A-Za-z0-9]{4})$/.exec(text(card.querySelector('.line-item-account-number')));
@@ -58,7 +69,7 @@
     const [count, price] = order.querySelectorAll('.orderSummary__countTotal .orderSummary__value strong');
     const total = cents(text(price));
     const href = order.querySelector('.orderSummary__number a')?.getAttribute('href');
-    if (!ordered || total === null || !/^[A-Z0-9]{15}$/.test(id) || href !== `/my_orders/${id}`) throw unreadable();
+    if (!ordered || total === null || !ORDER_ID.test(id) || href !== `/my_orders/${id}`) throw unreadable();
     const cards = order.querySelectorAll('.orderDetails .cardDetails');
     const headings = order.querySelectorAll('.orderDetails .orderDetails__heading');
     if (!cards.length || cards.length !== Number(text(count)) || headings.length !== cards.length || cards.length > 500) throw unreadable();
@@ -150,7 +161,7 @@
       const fields = cells(row);
       const [when, reference, description, expiration, amount] = fields;
       const dated = date(when);
-      const order = /^[A-Z0-9]{15}$/.test(reference) ? reference : null;
+      const order = ORDER_ID.test(reference) ? reference : null;
       const expires = date(expiration);
       const value = cents((amount || '').replace(/^[-+]\s*/, ''));
       if (fields.length !== 5 || !dated || value === null || (!expires && !/^(?:-|—|N\/A)?$/i.test(expiration))) throw failed();

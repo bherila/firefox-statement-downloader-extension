@@ -142,3 +142,21 @@ test('cash pages use the separate staged evidence endpoint, without receipt writ
   };
   assert.equal((await importGcxCash(client, snapshot)).duplicate, true);
 });
+
+test('GCX tickets require a printed order identifier of either supported length throughout the batch', async () => {
+  const { importReceipts } = background();
+  const receipt = (order_id) => ({ marketplace: 'gcx.app', order_id });
+  const files = [];
+  const client = {
+    async tickets(batch) { files.push(...batch); return []; },
+    async importReceipts() { return []; },
+  };
+  const legacy = receipt('000ABC1234');
+  for (const id of [1234567890, ['000ABC1234'], '000ABC1234\n', '000abc1234', '000ABC123456']) {
+    await assert.rejects(importReceipts(client, 'gcx.app', [legacy, receipt(id)], now), /another site/);
+  }
+  assert.equal(files.length, 0);
+  await importReceipts(client, 'gcx.app', [legacy, receipt('EXAMPLEORDERABC')], now);
+  assert.equal(files[0].filename, 'gcx-000ABC1234.json');
+  assert.equal(files.length, 2);
+});
