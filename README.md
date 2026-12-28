@@ -26,8 +26,10 @@ Providers deliberately use separate adapters rather than a shared model.
 ## GCX orders and rewards
 
 On **My Orders**, start a scan to read the paginated order history. Only confirmed digital
-deliveries are included. The price after savings, card face value, dated balance and checkout
-total are distinct. The balance may be manually maintained and does not establish redemption.
+deliveries are included. Both 10- and 15-character order numbers retain their leading zeros.
+**You Saved** reduces the purchase price. **You Earned** leaves it unchanged. The receipt
+keeps the checkout total separate from the card’s price, face value and dated balance. The
+balance may be manually maintained and does not establish redemption.
 Receipts contain the order number and up to four visible characters from a masked serial.
 The optional signed-in order link applies to new receipts. The extension never reveals codes
 or requests PINs. **Get missing receipts** skips complete receipts already held.

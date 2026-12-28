@@ -52,6 +52,7 @@ test('package emits a loadable manifest and includes every unchanged runtime dep
     const { staging, archive } = build(outputDir);
     const manifest = JSON.parse(fs.readFileSync(path.join(staging, 'manifest.json'), 'utf8'));
     assert.deepEqual(manifest, buildManifest());
+    assert.equal(manifest.version, JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version);
     const archived = JSON.parse(execFileSync('unzip', ['-p', archive, 'manifest.json'], { encoding: 'utf8' }));
     assert.deepEqual(archived, manifest);
     execFileSync('unzip', ['-t', archive]);

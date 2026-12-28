@@ -137,3 +137,18 @@ test('legacy orders preserve leading zeros, exact links and checkout credits wit
     await assert.rejects(harness(bad).list(), /GCX/);
   }
 });
+
+test('a reward alongside a discount never reduces the price a second time', async () => {
+  const reward = '<div class="cardDetails__row">You Earned:<div class="right">$1.00</div></div>';
+  const discount = '<div class="cardDetails__row">You Saved:<div class="right">$2.50</div></div>';
+  for (const rows of [reward + discount, discount + reward]) {
+    const { receipts } = await harness(order('000ABC1234').replace(discount, rows)).list();
+    const receipt = receipts[0].entry;
+    assert.equal(receipt.items[0].line_total_cents, 2250);
+    assert.equal(receipt.charges[1].amount_cents, 50);
+    assert.equal(receipt.total_cents, 2300);
+  }
+  for (const repeated of [reward, discount]) {
+    await assert.rejects(harness(order().replace(discount, repeated + repeated)).list(), /GCX/);
+  }
+});
