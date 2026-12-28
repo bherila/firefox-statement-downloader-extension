@@ -236,6 +236,10 @@
       if (FSD.isStopped(controller)) throw Object.assign(new Error('Stopped.'), { stopped: true });
       if (found.unmatched.length) {
         await loadAccounts();
+        if (!accountNames.length) {
+          summary.textContent = 'No accounts to match. Check which pf account you connected, then add your financial accounts in pf and try again.';
+          return;
+        }
         askForMatches(found.unmatched, (next) => find(listing, next));
         return;
       }

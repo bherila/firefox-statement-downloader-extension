@@ -60,7 +60,11 @@
         let body = null;
         try { body = await response.json(); } catch (error) { /* The status still says what happened. */ }
         if (response.ok) return body;
-        const message = [body?.message, body?.error_description].find((value) => typeof value === 'string' && value);
+        const needsAccountDetail = response.status === 403 && url === `${API}/finance/statement-coverage/compare`
+          && body?.reason === 'missing_permission' && body.detail === 'finance.accounts.detail';
+        const message = needsAccountDetail
+          ? 'Check that you connected the right pf account. To compare statements, ask your pf administrator for “Accounts: detailed view”.'
+          : [body?.message, body?.error_description].find((value) => typeof value === 'string' && value);
         throw Object.assign(new Error(message ? message.slice(0, 500) : `pf returned HTTP ${response.status}.`), {
           status: response.status, code: typeof body?.error === 'string' ? body.error : null, retryAfterMs: retryAfterMs(response),
         });

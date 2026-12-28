@@ -70,6 +70,23 @@ test('gets the gaps and newer statements oldest first, and leaves older ones to 
   assert.match(container.querySelector('.pf-summary').textContent, /1 imported/);
 });
 
+test('an empty account list explains setup and a retry offers newly added accounts', async () => {
+  const accounts = [];
+  const { click, downloads, sent, container } = harness({ listing: { accounts: [one], documents: [statement('new', '2025-04-30')] }, answers: {
+    pfConnect: { connected: true }, pfAccounts: { accounts },
+    pfCompare: { result: { accounts: [{ ref: 'a', status: 'unmatched' }], documents: [{ ref: '0', status: 'unmatched' }] } },
+  } });
+  await click('Get missing statements');
+  assert.match(container.querySelector('.pf-summary').textContent, /add.*account.*in pf/i);
+  assert.equal(container.querySelector('.pf-matching select'), null);
+  accounts.push({ id: 7, name: 'Example' });
+  await click('Get missing statements');
+  assert.match(container.querySelector('.pf-matching select').textContent, /Example/);
+  assert.equal(sent('pfAccounts').length, 2);
+  assert.equal(sent('pfLinkSiteAccount').length, 0);
+  assert.deepEqual(downloads, []);
+});
+
 test('asks once which account an unknown one is, and downloads nothing before the answer', async () => {
   let known = false;
   const { click, downloads, sent, container } = harness({ listing: { accounts: [one], documents: [statement('new', '2025-04-30')] }, answers: {
