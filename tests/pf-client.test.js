@@ -147,6 +147,18 @@ test('an upload goes only to pf, without the access token, and its receipt is ch
   assert.ok(!elsewhere.requests.some((request) => request.method === 'PUT'));
 });
 
+test('only a missing statement permission gets setup guidance, without refreshing or retrying', async () => {
+  const { client, requests } = harness({ respond: ({ url }) => url.endsWith('/compare')
+    ? [403, { reason: 'missing_permission', detail: 'finance.accounts.detail', message: 'Operation unavailable.' }]
+    : url.endsWith('/accounts') ? [403, { reason: 'missing_scope', message: 'Scope required.' }] : null });
+  await client.connect();
+  await assert.rejects(client.compare({}), { status: 403, message: /check.*pf account.*Accounts: detailed view/i });
+  await assert.rejects(client.accounts(), { status: 403, message: 'Scope required.' });
+  assert.ok(client.connected());
+  assert.equal(requests.filter(({ url }) => url.endsWith('/compare')).length, 1);
+  assert.equal(requests.filter(({ url }) => url.endsWith('/oauth/token')).length, 1);
+});
+
 test('a pf without the missing-statements API says so', async () => {
   const { client } = harness({ respond: (request) => (request.url.endsWith('/compare') ? [404, { message: 'Not Found' }] : null) });
   await client.connect();
