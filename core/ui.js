@@ -110,6 +110,8 @@
     }
 
     function open() {
+      if (destroyed) return;
+      if (!drawer || !drawer.host.isConnected) buildDrawer();
       const shell = drawer.shadow.querySelector('.drawer');
       shell.hidden = false;
       root.requestAnimationFrame(() => shell.classList.add('open'));
@@ -355,7 +357,7 @@
 
     function ensureMounted() {
       if (destroyed) return;
-      if (!drawer || !drawer.host.isConnected) buildDrawer();
+      if ((!provider.deferDrawer || drawer) && (!drawer || !drawer.host.isConnected)) buildDrawer();
       if (!launcher || !launcher.host.isConnected) {
         // Counting only real detachments distinguishes a re-rendering host page
         // from the ordinary first mount.

@@ -228,9 +228,12 @@
   /** @type {FsdProvider} */
   const provider = {
     id: 'ubs', label: 'UBS WMA', requiresDateRange: true, docTypes: types,
-    matches: (url) => url.split(/[?#]/)[0] === base + 'dh_statementsreports.do',
+    deferDrawer: true,
+    matches: (url) => [base + 'dh_statementsreports.do', base + 'callhome.do'].includes(url.split(/[?#]/)[0]),
     isSupportedPage: () => provider.matches(root.location.href),
-    findMountPoint: () => root.document.querySelector('main h1, h1, [role="heading"]'),
+    // The dashboard has several unrelated widgets. Use the fixed launcher there.
+    findMountPoint: () => root.location.href.split(/[?#]/)[0] === base + 'callhome.do'
+      ? null : root.document.querySelector('main h1, h1, [role="heading"]'),
     loadState, renderControls, readOptions, discoverDocuments, downloadDocument,
   };
 
