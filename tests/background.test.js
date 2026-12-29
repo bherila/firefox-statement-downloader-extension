@@ -426,3 +426,43 @@ for (const [key, category] of [['gcx', 'Receipts'], ['gcxCash', 'gift-card-balan
     await assert.rejects(inventory.read('unknown'), /Unknown download provider/);
   });
 }
+
+test('a UBS preview goes through the batch, saves once, skips the retry and resets', async (t) => {
+  const h = downloadHarness(t);
+  global.browser.runtime.sendMessage = h.messages;
+  for (const file of ['../core/batch.js', '../core/storage.js', '../providers/ubs.js']) {
+    delete require.cache[require.resolve(file)];
+    require(file);
+  }
+  const fsd = global.FinancialStatementDownloader;
+  const provider = fsd.providers.ubs;
+  const pdf = '%PDF-1.7\nexample\n%%EOF';
+  let fetched = 0;
+  t.mock.method(fsd, 'sleep', async () => {});
+  t.mock.method(global, 'fetch', async (url) => {
+    if (url.endsWith('/accountList')) return Response.json({ accountList: [{ accountNumber: 'A2000001', accountNumberValue: 'A2000001' }] });
+    if (url.includes('/dh_olsprocessor.do?')) return Response.json([{
+      account: 'A2000001', monthYear: '01/31/2025', documentID: 'private-id',
+      descriptionURL: '/CEFSWebApp/mergeDocument.do?DocId=private-id&RetrieveType=Client_Statement_down',
+    }]);
+    fetched++;
+    return new Response(pdf);
+  });
+  const documents = await provider.discoverDocuments({ startDate: '2025-01-01', endDate: '2025-01-31', docTypes: ['Client_Statement_down'] });
+  let saved;
+  global.browser.downloads.download = async ({ filename }) => {
+    saved = { id: 1, state: 'complete', filename: '/Downloads/' + filename, exists: true, fileSize: pdf.length };
+    return saved.id;
+  };
+  global.browser.downloads.search = async () => saved ? [saved] : [];
+  const run = () => fsd.runBatch({ provider, options: { documents, attempts: 1 } });
+  assert.equal((await run()).downloaded, 1);
+  assert.equal((await run()).skipped, 1);
+  assert.equal(fetched, 1);
+  const exported = await fsd.inventory.exportManifest();
+  assert.equal(exported.entries[0].category, 'STMT');
+  assert.doesNotMatch(JSON.stringify(h.stored), /private-id|mergeDocument|A2000001/);
+  await h.messages({ action: 'resetDownloadInventory', provider: provider.id });
+  assert.deepEqual(await fsd.inventory.read(provider.id), []);
+  h.clean();
+});

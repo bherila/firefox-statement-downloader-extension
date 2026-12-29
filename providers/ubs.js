@@ -8,10 +8,10 @@
   // Only this frame holds the links. The drawer, progress and download inventory get opaque IDs.
   const links = new Map();
   const types = [
-    { code: statements, label: 'Statements', date: 'monthYear', folder: 'Statements' },
-    { code: 'CONFIRM_PAGE', label: 'Confirmations and notices', date: 'tradeDate', folder: 'Confirmations' },
-    { code: 'ADVICES', label: 'Transaction advices', date: 'tradeDate', folder: 'Advices' },
-    { code: taxes, label: 'Tax reports', date: 'publicationDate', folder: 'Tax-Reports' },
+    { code: statements, label: 'Statements', date: 'monthYear', category: 'STMT', folder: 'Statements' },
+    { code: 'CONFIRM_PAGE', label: 'Confirmations and notices', date: 'tradeDate', category: 'TC', folder: 'Confirmations' },
+    { code: 'ADVICES', label: 'Transaction advices', date: 'tradeDate', category: 'TRANSACTIONS', folder: 'Advices' },
+    { code: taxes, label: 'Tax reports', date: 'publicationDate', category: 'TAX', folder: 'Tax-Reports' },
   ];
 
   function check(controller) {
@@ -131,7 +131,7 @@
     const folderYear = type.code === taxes ? year : date.slice(0, 4);
     links.set(id, url);
     return {
-      id, title, account: label, category: type.label, date,
+      id, title, account: label, category: type.category, date,
       filename: ['UBS', label, type.folder, folderYear, title + '.pdf'].join('/'),
       metadata: { docType: type.code },
     };
