@@ -128,18 +128,27 @@
     return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
   }
 
+  function readDate(value) {
+    const raw = String(value ?? '').trim();
+    const parts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+    const date = parts ? [parts[3], parts[1].padStart(2, '0'), parts[2].padStart(2, '0')].join('-') : raw;
+    return validDate(date) ? date : undefined;
+  }
+
   async function makeDocument(row, account, type, year) {
     const url = documentUrl(row.descriptionURL, type.code, row.documentID);
     if (!row.account || ![account.accountNumber, account.accountNumberValue].includes(row.account)) {
       throw new Error('UBS returned a document for a different account.');
     }
-    const sourceDate = row[type.date] ?? (type.code === 'CONFIRM_PAGE' ? row.publicationDate : null);
-    const date = String(sourceDate).replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, '$3-$1-$2');
-    if (!validDate(date)) throw new Error('Unexpected UBS document date.');
+    // The confirmations feed also contains notices without a usable trade
+    // date. Keep those in the server-returned window without inventing a day.
+    const confirmation = type.code === 'CONFIRM_PAGE';
+    const date = readDate(row[type.date]) ?? (confirmation ? readDate(row.publicationDate) : undefined);
+    if (!date && !confirmation) throw new Error('Unexpected UBS document date.');
     const id = await digest([account.accountNumberValue, type.code, row.documentID]);
     const label = 'Account-' + String(account.accountNumber).replace(/[^a-z0-9]/gi, '').slice(-4);
-    const title = date + '_' + type.folder + '_' + id.slice(0, 12);
-    const folderYear = type.code === taxes ? year : date.slice(0, 4);
+    const title = (date ?? 'undated') + '_' + type.folder + '_' + id.slice(0, 12);
+    const folderYear = type.code === taxes || !date ? year : date.slice(0, 4);
     links.set(id, url);
     return {
       id, title, account: label, category: type.category, date,
@@ -192,12 +201,14 @@
           for (const row of rows) {
             check(controller);
             const file = await makeDocument(row, account, type, year);
-            if (type.code === taxes || (file.date >= startDate && file.date <= endDate)) found.set(file.id, file);
+            if (type.code === taxes || !file.date || (file.date >= startDate && file.date <= endDate)) found.set(file.id, file);
           }
           completed++;
         }
       }
     }
+    const undated = [...found.values()].filter(file => !file.date).length;
+    if (undated) report?.({ message: undated + ' undated confirmations or notices included by search year.' });
     return [...found.values()].sort((a, b) => a.filename.localeCompare(b.filename));
   }
 

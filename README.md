@@ -11,7 +11,7 @@ your existing signed-in session.
 | Coinbase Pro | Monthly account and fill statements | Supported |
 | Fidelity Investments | Statements, trade confirmations, account records, and tax forms | Supported |
 | Wealthfront | Statements, trade confirmations, and tax forms | Supported |
-| UBS WMA | Statements, confirmations and notices, transaction advices, and tax reports | Needs live PDF verification |
+| UBS WMA | Statements, confirmations and notices, transaction advices, and tax reports | PDFs verified except confirmations and notices |
 | E*TRADE | Statements, trade confirmations, tax forms, and correspondence | Needs live verification |
 | DoorDash | Saves each order's receipt when you open it; can also collect every finished order at once | Needs live verification |
 | GCX | Delivered digital gift-card receipts and visible GCX Cash activity | Needs live verification |
@@ -26,7 +26,7 @@ Providers deliberately use separate adapters rather than a shared model.
 
 ## UBS WMA
 
-Open **Statements & Reports** in the stock plan portal. Use **Bulk download** inside the reports panel. **Find documents** searches all listed accounts and available document types by default, from January of ten years ago through today. It checks each calendar year even if an earlier search returned nothing. You can narrow the dates and categories before searching. Tax reports use whole tax years. The portal determines what history is still available.
+Open **Statements & Reports** in the stock plan portal. Use **Bulk download** inside the reports panel. **Find documents** searches all listed accounts and available document types by default, from January of ten years ago through today. It checks each calendar year even if an earlier search returned nothing. You can narrow the dates and categories before searching. Statements use completed months. Tax reports use whole tax years. Confirmations and notices without a usable date are marked `undated` and grouped by the year UBS returned them for. The portal determines what history is still available.
 
 **Download** saves PDFs under `UBS/Account-…/<category>/<year>/`. The last four account characters identify the folder. A document-specific suffix distinguishes files dated the same day. This integration saves files locally. If sign-in expires, reopen the reports page and run **Find documents** again.
 

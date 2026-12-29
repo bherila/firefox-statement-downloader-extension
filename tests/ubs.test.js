@@ -148,3 +148,34 @@ test('partial January does not request an inverted statement window or lose Dece
   assert.equal(found.length, 1);
   assert.deepEqual(requests.filter(r => r.searchParams.has('RetrieveType')).map(r => r.searchParams.get('searchEndDate')), ['12/31/2024']);
 });
+
+test('undated confirmation notices stay distinct and do not hide dated trades or bypass link validation', async (t) => {
+  const notices = [item(types[1], 'one', ''), item(types[1], 'two', null)];
+  setup(t, code => [...notices, item(code, 'trade', ' 2/1/2024 '), item(code, 'early', '1/31/2024')]);
+  const window = { startDate: '2024-02-01', endDate: '2024-02-28', docTypes: [types[1]] };
+  const docs = await provider.discoverDocuments(window);
+  assert.equal(docs.length, 3);
+  assert.equal(new Set(docs.map(d => d.filename)).size, 3);
+  assert.equal(docs.filter(d => d.date === '2024-02-01').length, 1);
+  const unknown = docs.filter(d => !d.date);
+  assert.equal(unknown.length, 2);
+  for (const d of unknown) {
+    assert.match(d.filename, /\/Confirmations\/2024\/undated_/);
+    assert.equal(FSD.normalizeDocument('ubs', d).date, undefined);
+  }
+  notices[0].descriptionURL = 'https://example.test/invalid';
+  await assert.rejects(provider.discoverDocuments(window), /document link/);
+});
+
+test('a missing statement date remains an error', async (t) => {
+  setup(t, code => [item(code, 'example', '')]);
+  await assert.rejects(provider.discoverDocuments({ ...range, docTypes: [types[0]] }), /document date/);
+});
+
+test('notices prefer a valid publication date to an invalid trade date and report unparseable dates', async (t) => {
+  const messages = [];
+  setup(t, code => [{ ...item(code, 'dated', 'N/A'), publicationDate: '2024-12-09' }, item(code, 'unknown', '02/31/2024')]);
+  const docs = await provider.discoverDocuments({ ...range, endDate: '2024-12-31', docTypes: [types[1]] }, m => messages.push(m.message));
+  assert.deepEqual(docs.map(d => d.date), ['2024-12-09', undefined]);
+  assert.match(messages.at(-1), /^1 undated/);
+});
