@@ -47,7 +47,7 @@
 
   function validate({ startDate, endDate, docTypes }) {
     if (!validDate(startDate) || !validDate(endDate) || startDate > endDate) throw new Error('Choose a valid date range.');
-    if (Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4)) >= 10) throw new Error('Search up to ten calendar years at once.');
+    if (Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4)) > 10) throw new Error('Search up to eleven calendar years at once.');
     if (!docTypes.length) throw new Error('Choose at least one document type.');
   }
 
@@ -65,15 +65,17 @@
     const row = dom.createElement('div');
     row.className = 'row';
     container.replaceChildren(row);
-    for (const [name, caption, date] of /** @type {const} */ ([
-      ['startDate', 'From', new Date(Date.UTC(now.getFullYear() - 1, now.getMonth(), 1))],
-      ['endDate', 'To', new Date(Date.UTC(now.getFullYear(), now.getMonth(), 0))],
-    ])) {
+    // The tax year selector runs from the current year back through ten prior years.
+    const today = [now.getFullYear(), app.pad2(now.getMonth() + 1), app.pad2(now.getDate())].join('-');
+    for (const [name, caption, date] of [
+      ['startDate', 'From', (now.getFullYear() - 10) + '-01-01'],
+      ['endDate', 'To', today],
+    ]) {
       const label = dom.createElement('label');
       const input = dom.createElement('input');
       input.type = 'date';
       input.name = name;
-      input.value = date.toISOString().slice(0, 10);
+      input.value = date;
       label.append(caption, input);
       row.append(label);
     }
@@ -82,13 +84,13 @@
       const input = dom.createElement('input');
       input.type = 'checkbox';
       input.value = type.code;
-      input.checked = type === state.offered[0];
+      input.checked = true;
       label.append(input, type.label);
       container.append(label);
     }
     const note = dom.createElement('div');
     note.className = 'fsd-provider-status';
-    note.textContent = 'Searches all listed accounts. Tax reports use whole tax years, including partial years in your range.';
+    note.textContent = 'Searches every listed account, including years outside the table. Tax reports use whole tax years.';
     container.append(note);
   }
 
@@ -146,10 +148,13 @@
     const accounts = (await json(base + 'accountList', controller))?.accountList;
     if (!Array.isArray(accounts) || !accounts.length) throw new Error('UBS returned no accounts. Check your sign-in.');
     const found = new Map();
+    const selected = types.filter((entry) => docTypes.includes(entry.code));
+    const total = accounts.length * selected.length * (last - first + 1);
+    let completed = 0;
     for (const account of accounts) {
       const number = account.accountNumberValue;
       if (!number || typeof number !== 'string' || !account.accountNumber) throw new Error('Unexpected UBS account list.');
-      for (const type of types.filter((entry) => docTypes.includes(entry.code))) {
+      for (const type of selected) {
         for (let year = first; year <= last; year += 1) {
           check(controller);
           const q = new URLSearchParams({ RetrieveType: type.code, AcctNum: number });
@@ -160,15 +165,17 @@
             q.set('searchStartDate', usDate(year === first ? startDate : year + '-01-01'));
             q.set('searchEndDate', usDate(year === last ? endDate : year + '-12-31'));
           }
-          report?.({ message: 'Checking UBS ' + type.label.toLowerCase() + ' for ' + year + '…' });
+          report?.({ message: (completed + 1) + '/' + total + ' · Checking UBS ' + type.label.toLowerCase() + ' for ' + year + '…' });
           await app.sleep(700 + Math.random() * 600);
           const rows = await json(base + 'dh_olsprocessor.do?' + q, controller);
           check(controller);
           if (!Array.isArray(rows)) throw new Error('Unexpected UBS document list.');
           for (const row of rows) {
+            check(controller);
             const file = await makeDocument(row, account, type, year);
             if (type.code === taxes || (file.date >= startDate && file.date <= endDate)) found.set(file.id, file);
           }
+          completed++;
         }
       }
     }

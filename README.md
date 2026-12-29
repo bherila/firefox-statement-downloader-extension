@@ -26,7 +26,7 @@ Providers deliberately use separate adapters rather than a shared model.
 
 ## UBS WMA
 
-Open **Statements & Reports** in the stock plan portal. Use **Bulk download** inside the reports panel. Select a date range and document types, then **Find documents** to preview results across the listed accounts. Statements are selected initially when available. Tax reports use whole tax years. Search up to ten calendar years per run.
+Open **Statements & Reports** in the stock plan portal. Use **Bulk download** inside the reports panel. **Find documents** searches all listed accounts and available document types by default, from January of ten years ago through today. It checks each calendar year even if an earlier search returned nothing. You can narrow the dates and categories before searching. Tax reports use whole tax years. The portal determines what history is still available.
 
 **Download** saves PDFs under `UBS/Account-…/<category>/<year>/`. The last four account characters identify the folder. A document-specific suffix distinguishes files dated the same day. This integration saves files locally. If sign-in expires, reopen the reports page and run **Find documents** again.
 

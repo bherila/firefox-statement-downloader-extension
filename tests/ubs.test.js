@@ -21,7 +21,7 @@ function item(code, id = 'sample', date = '12/31/2024') {
     [code === types[0] ? 'monthYear' : code === types[3] ? 'publicationDate' : 'tradeDate']: date };
 }
 
-function setup(t, list, file = () => new Response(pdf)) {
+function setup(t, list, file = () => new Response(pdf), accounts = [account]) {
   const requests = [];
   t.mock.method(FSD, 'sleep', async () => {});
   t.mock.method(global, 'fetch', async (url, options) => {
@@ -32,7 +32,7 @@ function setup(t, list, file = () => new Response(pdf)) {
     requests.push(request);
     const q = request.searchParams;
     switch (request.pathname) {
-      case '/CEFSWebApp/accountList': return Response.json({ accountList: [{ accountNumber: account, accountNumberValue: account }] });
+      case '/CEFSWebApp/accountList': return Response.json({ accountList: accounts.map((number) => ({ accountNumber: number, accountNumberValue: number })) });
       case '/CEFSWebApp/documentTypeList': return Response.json(types.map((docTypeValue) => ({ docTypeValue })));
       case '/CEFSWebApp/dh_olsprocessor.do': return Response.json(list(q.get('RetrieveType'), q));
       case '/CEFSWebApp/mergeDocument.do': return file();
@@ -101,13 +101,26 @@ test('stopping a scan prevents further listing requests', async (t) => {
   assert.equal(requests.filter((r) => r.pathname.endsWith('dh_olsprocessor.do')).length, 1);
 });
 
-test('the drawer offers only supported types, validates its range and defaults to statements', async (t) => {
-  setup(t, () => []);
+test('default history searches all four types and both accounts through empty years', async (t) => {
+  const today = new Date();
+  const first = today.getFullYear() - 10;
+  const requests = setup(t, (code, q) => {
+    const year = q.get('TaxYear') || q.get('searchStartDate').slice(-4);
+    if (year !== String(first)) return [];
+    return [{ ...item(code, 'shared', '01/31/' + first), account: q.get('AcctNum') }];
+  }, undefined, [account, 'B2000002']);
   const { document } = parseHTML('<html><body><div></div></body></html>');
   const box = document.querySelector('div');
   provider.renderControls(box, await provider.loadState());
   const options = await provider.readOptions(box);
-  assert.deepEqual(options.docTypes, [types[0]]);
+  assert.deepEqual(options.docTypes, types);
+  assert.equal(options.startDate, first + '-01-01');
+  assert.equal(options.endDate, [today.getFullYear(), FSD.pad2(today.getMonth() + 1), FSD.pad2(today.getDate())].join('-'));
+  const docs = await provider.discoverDocuments(options);
+  assert.equal(docs.length, 8);
+  const searches = requests.filter((url) => url.searchParams.has('RetrieveType'));
+  assert.equal(searches.length, 2 * 4 * 11);
+  assert.equal(searches.filter((url) => url.searchParams.get('TaxYear') === String(today.getFullYear())).length, 2);
   assert.equal(box.querySelectorAll('input[type=checkbox]').length, 4);
   box.querySelector('input[name=startDate]').value = 'invalid';
   await assert.rejects(provider.readOptions(box), /date/i);
