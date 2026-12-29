@@ -45,6 +45,15 @@
     return date.slice(5, 7) + '/' + date.slice(8) + '/' + date.slice(0, 4);
   }
 
+  // The statement picker sends whole months. A partial final month can
+  // silently empty the result for the entire year, even for earlier months.
+  function lastMonthEnd(date) {
+    const next = new Date(date);
+    next.setUTCDate(next.getUTCDate() + 1);
+    next.setUTCDate(0);
+    return next.toISOString().slice(0, 10);
+  }
+
   function validate({ startDate, endDate, docTypes }) {
     if (!validDate(startDate) || !validDate(endDate) || startDate > endDate) throw new Error('Choose a valid date range.');
     if (Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4)) > 10) throw new Error('Search up to eleven calendar years at once.');
@@ -119,18 +128,27 @@
     return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
   }
 
+  function readDate(value) {
+    const raw = String(value ?? '').trim();
+    const parts = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+    const date = parts ? [parts[3], parts[1].padStart(2, '0'), parts[2].padStart(2, '0')].join('-') : raw;
+    return validDate(date) ? date : undefined;
+  }
+
   async function makeDocument(row, account, type, year) {
     const url = documentUrl(row.descriptionURL, type.code, row.documentID);
     if (!row.account || ![account.accountNumber, account.accountNumberValue].includes(row.account)) {
       throw new Error('UBS returned a document for a different account.');
     }
-    const sourceDate = row[type.date] ?? (type.code === 'CONFIRM_PAGE' ? row.publicationDate : null);
-    const date = String(sourceDate).replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, '$3-$1-$2');
-    if (!validDate(date)) throw new Error('Unexpected UBS document date.');
+    // The confirmations feed also contains notices without a usable trade
+    // date. Keep those in the server-returned window without inventing a day.
+    const confirmation = type.code === 'CONFIRM_PAGE';
+    const date = readDate(row[type.date]) ?? (confirmation ? readDate(row.publicationDate) : undefined);
+    if (!date && !confirmation) throw new Error('Unexpected UBS document date.');
     const id = await digest([account.accountNumberValue, type.code, row.documentID]);
     const label = 'Account-' + String(account.accountNumber).replace(/[^a-z0-9]/gi, '').slice(-4);
-    const title = date + '_' + type.folder + '_' + id.slice(0, 12);
-    const folderYear = type.code === taxes ? year : date.slice(0, 4);
+    const title = (date ?? 'undated') + '_' + type.folder + '_' + id.slice(0, 12);
+    const folderYear = type.code === taxes || !date ? year : date.slice(0, 4);
     links.set(id, url);
     return {
       id, title, account: label, category: type.category, date,
@@ -162,8 +180,18 @@
             q.set('TaxYear', String(year));
             q.set('TaxType', 'All');
           } else {
-            q.set('searchStartDate', usDate(year === first ? startDate : year + '-01-01'));
-            q.set('searchEndDate', usDate(year === last ? endDate : year + '-12-31'));
+            let from = year === first ? startDate : year + '-01-01';
+            let to = year === last ? endDate : year + '-12-31';
+            if (type.code === statements) {
+              from = from.slice(0, 8) + '01';
+              to = lastMonthEnd(to);
+              if (from > to) {
+                completed++;
+                continue;
+              }
+            }
+            q.set('searchStartDate', usDate(from));
+            q.set('searchEndDate', usDate(to));
           }
           report?.({ message: (completed + 1) + '/' + total + ' · Checking UBS ' + type.label.toLowerCase() + ' for ' + year + '…' });
           await app.sleep(700 + Math.random() * 600);
@@ -173,12 +201,14 @@
           for (const row of rows) {
             check(controller);
             const file = await makeDocument(row, account, type, year);
-            if (type.code === taxes || (file.date >= startDate && file.date <= endDate)) found.set(file.id, file);
+            if (type.code === taxes || !file.date || (file.date >= startDate && file.date <= endDate)) found.set(file.id, file);
           }
           completed++;
         }
       }
     }
+    const undated = [...found.values()].filter(file => !file.date).length;
+    if (undated) report?.({ message: undated + ' undated confirmations or notices included by search year.' });
     return [...found.values()].sort((a, b) => a.filename.localeCompare(b.filename));
   }
 
