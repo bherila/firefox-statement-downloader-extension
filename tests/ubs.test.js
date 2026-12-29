@@ -119,9 +119,32 @@ test('default history searches all four types and both accounts through empty ye
   const docs = await provider.discoverDocuments(options);
   assert.equal(docs.length, 8);
   const searches = requests.filter((url) => url.searchParams.has('RetrieveType'));
-  assert.equal(searches.length, 2 * 4 * 11);
+  const partialJanuary = today.getMonth() === 0 && today.getDate() < 31;
+  assert.equal(searches.length, 2 * 4 * 11 - (partialJanuary ? 2 : 0));
   assert.equal(searches.filter((url) => url.searchParams.get('TaxYear') === String(today.getFullYear())).length, 2);
   assert.equal(box.querySelectorAll('input[type=checkbox]').length, 4);
   box.querySelector('input[name=startDate]').value = 'invalid';
   await assert.rejects(provider.readOptions(box), /date/i);
+});
+
+test('statement searches use month boundaries without shortening advice searches or including earlier statements', async (t) => {
+  const requests = setup(t, (code, q) => {
+    if (code === types[2]) return [item(code, 'advice', '03/14/2024')];
+    if (q.get('searchStartDate') !== '02/01/2024' || q.get('searchEndDate') !== '02/29/2024') return [];
+    return [item(code, 'early', '01/31/2024'), item(code, 'included', '02/29/2024')];
+  });
+  const found = await provider.discoverDocuments({
+    startDate: '2024-02-10', endDate: '2024-03-14', docTypes: [types[0], types[2]],
+  });
+  assert.deepEqual(found.map(d => d.date).sort(), ['2024-02-29', '2024-03-14']);
+  const advice = requests.find(r => r.searchParams.get('RetrieveType') === types[2]);
+  assert.equal(advice.searchParams.get('searchStartDate'), '02/10/2024');
+  assert.equal(advice.searchParams.get('searchEndDate'), '03/14/2024');
+});
+
+test('partial January does not request an inverted statement window or lose December', async (t) => {
+  const requests = setup(t, code => [item(code)]);
+  const found = await provider.discoverDocuments({ ...range, endDate: '2025-01-10', docTypes: [types[0]] });
+  assert.equal(found.length, 1);
+  assert.deepEqual(requests.filter(r => r.searchParams.has('RetrieveType')).map(r => r.searchParams.get('searchEndDate')), ['12/31/2024']);
 });

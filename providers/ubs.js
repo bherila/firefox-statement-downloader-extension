@@ -45,6 +45,15 @@
     return date.slice(5, 7) + '/' + date.slice(8) + '/' + date.slice(0, 4);
   }
 
+  // The statement picker sends whole months. A partial final month can
+  // silently empty the result for the entire year, even for earlier months.
+  function lastMonthEnd(date) {
+    const next = new Date(date);
+    next.setUTCDate(next.getUTCDate() + 1);
+    next.setUTCDate(0);
+    return next.toISOString().slice(0, 10);
+  }
+
   function validate({ startDate, endDate, docTypes }) {
     if (!validDate(startDate) || !validDate(endDate) || startDate > endDate) throw new Error('Choose a valid date range.');
     if (Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4)) > 10) throw new Error('Search up to eleven calendar years at once.');
@@ -162,8 +171,18 @@
             q.set('TaxYear', String(year));
             q.set('TaxType', 'All');
           } else {
-            q.set('searchStartDate', usDate(year === first ? startDate : year + '-01-01'));
-            q.set('searchEndDate', usDate(year === last ? endDate : year + '-12-31'));
+            let from = year === first ? startDate : year + '-01-01';
+            let to = year === last ? endDate : year + '-12-31';
+            if (type.code === statements) {
+              from = from.slice(0, 8) + '01';
+              to = lastMonthEnd(to);
+              if (from > to) {
+                completed++;
+                continue;
+              }
+            }
+            q.set('searchStartDate', usDate(from));
+            q.set('searchEndDate', usDate(to));
           }
           report?.({ message: (completed + 1) + '/' + total + ' · Checking UBS ' + type.label.toLowerCase() + ' for ' + year + '…' });
           await app.sleep(700 + Math.random() * 600);
