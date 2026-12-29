@@ -1,0 +1,127 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { parseHTML } = require('linkedom');
+const { buildManifest } = require('../scripts/build.js');
+require('../core/runtime.js');
+require('../core/batch.js');
+require('../providers/ubs.js');
+const FSD = global.FinancialStatementDownloader;
+const provider = FSD.providers.ubs;
+const origin = 'https://ols.onesourcesso.ubs.com';
+const page = origin + '/CEFSWebApp/dh_statementsreports.do';
+const account = 'A2000001';
+const types = ['Client_Statement_down', 'CONFIRM_PAGE', 'ADVICES', 'Tax_Reports_down'];
+const pdf = '%PDF-1.7\nexample\n%%EOF';
+
+function item(code, id = 'sample', date = '12/31/2024') {
+  const query = new URLSearchParams({ DocId: id, RetrieveType: code });
+  return { account, documentID: id, descriptionURL: '/CEFSWebApp/mergeDocument.do?' + query,
+    [code === types[0] ? 'monthYear' : code === types[3] ? 'publicationDate' : 'tradeDate']: date };
+}
+
+function setup(t, list, file = () => new Response(pdf), accounts = [account]) {
+  const requests = [];
+  t.mock.method(FSD, 'sleep', async () => {});
+  t.mock.method(global, 'fetch', async (url, options) => {
+    const request = new URL(url);
+    assert.equal(request.origin, origin);
+    assert.equal(options.credentials, 'include');
+    assert.equal(options.redirect, 'error');
+    requests.push(request);
+    const q = request.searchParams;
+    switch (request.pathname) {
+      case '/CEFSWebApp/accountList': return Response.json({ accountList: accounts.map((number) => ({ accountNumber: number, accountNumberValue: number })) });
+      case '/CEFSWebApp/documentTypeList': return Response.json(types.map((docTypeValue) => ({ docTypeValue })));
+      case '/CEFSWebApp/dh_olsprocessor.do': return Response.json(list(q.get('RetrieveType'), q));
+      case '/CEFSWebApp/mergeDocument.do': return file();
+      default: throw new Error('Unexpected request');
+    }
+  });
+  return requests;
+}
+
+const range = { startDate: '2024-12-01', endDate: '2025-01-31', docTypes: types };
+
+test('only the UBS reports frame runs the adapter, including when embedded', () => {
+  const frame = buildManifest().content_scripts.find((entry) => entry.js.includes('providers/ubs.js'));
+  assert.deepEqual(frame.matches, [page + '*']);
+  assert.equal(frame.all_frames, true);
+  assert.ok(provider.matches(page + '?view=example'));
+  assert.ok(!provider.matches(page + '.bak'));
+  assert.ok(!provider.matches(page.replace(origin, 'https://example.test')));
+});
+
+test('a multi-year search separates tax years, keeps same-day files distinct and deduplicates repeated results', async (t) => {
+  const requests = setup(t, (code, q) => {
+    assert.equal(q.get('AcctNum'), account);
+    if (code === types[3]) {
+      assert.equal(q.get('TaxType'), 'All');
+      assert.equal(q.has('searchStartDate'), false);
+      return [item(code, q.get('TaxYear'), '02/15/2025')];
+    }
+    if (q.get('searchStartDate') === '01/01/2025') return [];
+    assert.equal(q.get('searchEndDate'), '12/31/2024');
+    return [item(code), item(code), item(code, 'other'), item(code, 'earlier', '01/01/2024')];
+  });
+  const found = await provider.discoverDocuments(range);
+  assert.equal(found.length, 8);
+  assert.equal(new Set(found.map((d) => d.filename)).size, 8);
+  assert.ok(found.some((d) => d.filename.includes('/Tax-Reports/2024/')));
+  assert.ok(found.every((d) => !d.filename.includes(account) && !d.id.includes('sample')));
+  assert.doesNotMatch(JSON.stringify(found), /mergeDocument|DocId|sample/);
+  await assert.rejects(provider.downloadDocument({ id: 'unknown' }), { blocked: true });
+  assert.equal(requests.filter((r) => r.pathname.endsWith('mergeDocument.do')).length, 0);
+  const result = await provider.downloadDocument(FSD.normalizeDocument('ubs', found[0]));
+  assert.equal(new TextDecoder().decode(result.data), pdf);
+});
+
+test('wrong accounts, off-site links and changed document ids cannot enter a preview', async (t) => {
+  let change;
+  setup(t, (code) => [{ ...item(code), ...change }]);
+  for (change of [{ account: 'B2000002' }, { descriptionURL: 'https://example.test/file.pdf' }, { documentID: 'changed' }]) {
+    await assert.rejects(provider.discoverDocuments(range), /UBS/);
+  }
+});
+
+test('a sign-in page or refusal stops the batch and is never saved as a PDF', async (t) => {
+  let response;
+  setup(t, (code) => [item(code)], () => response);
+  const [file] = await provider.discoverDocuments({ ...range, endDate: '2024-12-31', docTypes: [types[0]] });
+  for (response of [new Response('<html>Sign in</html>'), new Response('slow down', { status: 429 }), new Response('%PDF-partial')]) {
+    await assert.rejects(provider.downloadDocument(file), { blocked: true });
+  }
+});
+
+test('stopping a scan prevents further listing requests', async (t) => {
+  const controller = FSD.createStopController();
+  const requests = setup(t, () => { controller.stop(); return []; });
+  await assert.rejects(provider.discoverDocuments(range, undefined, controller), { stopped: true });
+  assert.equal(requests.filter((r) => r.pathname.endsWith('dh_olsprocessor.do')).length, 1);
+});
+
+test('default history searches all four types and both accounts through empty years', async (t) => {
+  const today = new Date();
+  const first = today.getFullYear() - 10;
+  const requests = setup(t, (code, q) => {
+    const year = q.get('TaxYear') || q.get('searchStartDate').slice(-4);
+    if (year !== String(first)) return [];
+    return [{ ...item(code, 'shared', '01/31/' + first), account: q.get('AcctNum') }];
+  }, undefined, [account, 'B2000002']);
+  const { document } = parseHTML('<html><body><div></div></body></html>');
+  const box = document.querySelector('div');
+  provider.renderControls(box, await provider.loadState());
+  const options = await provider.readOptions(box);
+  assert.deepEqual(options.docTypes, types);
+  assert.equal(options.startDate, first + '-01-01');
+  assert.equal(options.endDate, [today.getFullYear(), FSD.pad2(today.getMonth() + 1), FSD.pad2(today.getDate())].join('-'));
+  const docs = await provider.discoverDocuments(options);
+  assert.equal(docs.length, 8);
+  const searches = requests.filter((url) => url.searchParams.has('RetrieveType'));
+  assert.equal(searches.length, 2 * 4 * 11);
+  assert.equal(searches.filter((url) => url.searchParams.get('TaxYear') === String(today.getFullYear())).length, 2);
+  assert.equal(box.querySelectorAll('input[type=checkbox]').length, 4);
+  box.querySelector('input[name=startDate]').value = 'invalid';
+  await assert.rejects(provider.readOptions(box), /date/i);
+});
