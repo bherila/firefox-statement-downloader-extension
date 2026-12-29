@@ -83,6 +83,19 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://ols.onesourcesso.ubs.com/CEFSWebApp/dh_statementsreports.do*"],
+      "all_frames": true,
+      "js": [
+        "core/runtime.js",
+        "core/storage.js",
+        "core/batch.js",
+        "core/ui.js",
+        "providers/ubs.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "browser_specific_settings": {

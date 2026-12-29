@@ -11,6 +11,7 @@ your existing signed-in session.
 | Coinbase Pro | Monthly account and fill statements | Supported |
 | Fidelity Investments | Statements, trade confirmations, account records, and tax forms | Supported |
 | Wealthfront | Statements, trade confirmations, and tax forms | Supported |
+| UBS WMA | Statements, confirmations and notices, transaction advices, and tax reports | Needs live PDF verification |
 | E*TRADE | Statements, trade confirmations, tax forms, and correspondence | Needs live verification |
 | DoorDash | Saves each order's receipt when you open it; can also collect every finished order at once | Needs live verification |
 | GCX | Delivered digital gift-card receipts and visible GCX Cash activity | Needs live verification |
@@ -22,6 +23,12 @@ your existing signed-in session.
 | Fidelity Credit Card | Card statements | Not supported |
 
 Providers deliberately use separate adapters rather than a shared model.
+
+## UBS WMA
+
+Open **Statements & Reports** in the stock plan portal. Use **Bulk download** inside the reports panel. Select a date range and document types, then **Find documents** to preview results across the listed accounts. Statements are selected initially when available. Tax reports use whole tax years. Search up to ten calendar years per run.
+
+**Download** saves PDFs under `UBS/Account-…/<category>/<year>/`. The last four account characters identify the folder. A document-specific suffix distinguishes files dated the same day. This integration saves files locally. If sign-in expires, reopen the reports page and run **Find documents** again.
 
 ## GCX orders and rewards
 
