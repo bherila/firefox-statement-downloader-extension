@@ -16,6 +16,8 @@ interface FsdProvider {
   readOptions(container: Element): Promise<any>;
   discoverDocuments(options?: any, report?: any, controller?: any): Promise<any[]>;
   downloadDocument(document: any, report?: any, controller?: any): Promise<any>;
+  /** Wait for a launcher click before mounting the drawer and loading provider controls. */
+  deferDrawer?: boolean;
   loadState?(): Promise<any>;
   observePage?(): Promise<void>;
   /** Set by providers whose statements pf can be asked about and sent. */

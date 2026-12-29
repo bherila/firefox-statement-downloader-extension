@@ -1,0 +1,9 @@
+[
+  {
+    "id": "ubs",
+    "name": "UBS Wealth Management",
+    "aliases": ["UBS WMA", "UBS One Source"],
+    "guide": "ubs.md",
+    "documents": ["Statements", "Confirmations and notices", "Transaction advices", "Tax reports"]
+  }
+]
